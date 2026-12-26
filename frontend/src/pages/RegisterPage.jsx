@@ -1,3 +1,4 @@
+import { AuthHeader } from "../components/ui/Identity";
 import React, { useState } from "react";
 import { useDispatch } from "react-redux";
 import { Link, useNavigate } from "react-router-dom";
@@ -39,7 +40,8 @@ export function RegisterPage() {
   }
 
   return (
-    <div className="min-h-screen bg-[#FAFBFC] flex items-center justify-center px-4 py-10">
+    <div className="auth-view min-h-screen flex flex-col items-center justify-center px-4 py-10">
+      <AuthHeader/>
       <Card className="w-full max-w-md">
         <CardBody className="p-6">
           <div className="text-center mb-6">

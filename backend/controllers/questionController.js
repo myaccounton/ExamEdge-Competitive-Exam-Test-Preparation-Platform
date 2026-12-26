@@ -155,7 +155,10 @@ export async function getByIds(req, res, next) {
   try {
     const body = z.object({ ids: z.array(z.string().min(1)).min(1).max(400) }).parse(req.body);
     const items = await Question.find({ _id: { $in: body.ids }, isActive: true }).select(PUBLIC_SELECT).lean();
-    res.json({ ok: true, items });
+    // MongoDB $in has no ordering guarantee. Preserve unique, active items.
+    const byId = new Map(items.map(item => [String(item._id), item]));
+    const requested = new Set(body.ids.map(id => id.toLowerCase()));
+    res.json({ ok: true, items: Array.from(requested, id => byId.get(id)).filter(Boolean) });
   } catch (e) {
     next(e);
   }

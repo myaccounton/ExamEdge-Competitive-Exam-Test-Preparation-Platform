@@ -1,238 +1,158 @@
+import { readInstructions, startAfterAgreement } from "../utils/examStart.js";
 import React, { useState, useEffect } from "react";
-import { useParams, useNavigate } from "react-router-dom";
+import { useParams, useNavigate, useSearchParams } from "react-router-dom";
 import { useSelector } from "react-redux";
-import { Card, CardBody } from "../components/ui/Card";
 import { apiFetch } from "../services/api.js";
-import { Loader2 } from "lucide-react";
+import { TimerBar } from "../components/exam/TimerBar.jsx";
+import { Clock, FileText, Layers, ShieldCheck, Maximize, ArrowLeft, Compass, Calculator, Loader2 } from "lucide-react";
+import "./instructions.css";
 
-const INSTRUCTIONS_CONFIG = {
-  "JEE Main": {
-    duration: 180,
-    sections: ["Physics", "Chemistry", "Mathematics"],
-    rules: [
-      "All subjects are available concurrently.",
-      "You can freely switch between Physics, Chemistry, and Mathematics.",
-      "No section is locked initially."
-    ]
-  },
-  "MHT-CET": {
-    duration: 180,
-    sections: ["Physics + Chemistry", "Mathematics"],
-    rules: [
-      "Physics + Chemistry section is presented first (90 minutes).",
-      "Mathematics section is locked initially and unlocks after submitting Physics + Chemistry or when time expires.",
-      "You cannot return to Physics + Chemistry after switching to Mathematics."
-    ]
-  },
-  "FILTERED": {
-    title: "Practice Test Instructions",
-    duration: "Variable",
-    sections: ["All Subjects"],
-    rules: [
-      "This is a practice test",
-      "You can attempt questions in any order",
-      "No section restrictions",
-      "Use Save & Next to navigate",
-      "You can review questions anytime",
-      "Timer will run continuously"
-    ]
-  }
-};
+function Marking({ marking, sections }) {
+  if (!marking) return <p>Scoring details are unavailable.</p>;
+  const weighted = marking.mode === "SUBJECT_WEIGHTS";
+  const subjects = [...new Set(sections.flatMap(s => s.subjects?.length ? s.subjects : Object.keys(s.questionCountBySubject || {})))];
+  const rows = weighted ? (subjects.length ? subjects : Object.keys(marking.weights || {})) : ["All"];
+  return <div className="guide-score">
+    <table aria-label="Marks per question">
+      <thead><tr><th>Subject</th><th>Correct</th><th>Wrong</th><th>Blank</th></tr></thead>
+      <tbody>{rows.map(subject => {
+        const rule = weighted ? marking.weights?.[subject] : marking.mode === "UNIFORM_NEGATIVE" ? marking : { correct: 1 };
+        return <tr key={subject}>
+          <th scope="row">{subject}</th>
+          <td>+{rule?.correct || 0}</td>
+          <td>{-Math.abs(rule?.wrong || 0)}</td>
+          <td>{marking.unanswered || 0}</td>
+        </tr>;
+      })}</tbody>
+    </table>
+  </div>;
+}
 
 export function InstructionsPage() {
   const { testId } = useParams();
   const navigate = useNavigate();
-  const { accessToken } = useSelector((s) => s.auth);
-  
+  const [params] = useSearchParams();
+  const mode = params.get("mode");
+  const busy = React.useRef(false);
+  const [starting, setStarting] = useState(false);
+  const { accessToken } = useSelector(s => s.auth);
   const [agreed, setAgreed] = useState(false);
-  const [test, setTest] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [data, setData] = useState(null);
+  const [error, setError] = useState("");
+  const [retry, setRetry] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
-    async function loadTest() {
-      if (!testId || !accessToken) return;
-      try {
-        setLoading(true);
-        // Try fetching test data
-        try {
-          const data = await apiFetch(`/tests/${testId}`, { token: accessToken });
-          if (!cancelled) setTest(data);
-        } catch (err) {
-          // If it fails (e.g. testId was actually a session ID), try fetching session to get test details instead
-          const sessionData = await apiFetch(`/api/test-sessions/${testId}`, { token: accessToken });
-          if (!cancelled && sessionData?.test) setTest(sessionData.test);
-        }
-      } catch (err) {
-        console.warn("Could not fetch test details for instructions:", err);
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    }
-    loadTest();
+    setAgreed(false);
+    setData(null);
+    setError("");
+    if (!accessToken) return;
+    readInstructions(apiFetch, accessToken, testId, mode)
+      .then(session => {
+        if (!session?.test) throw new Error("Test details unavailable.");
+        if (!cancelled) setData(session);
+      })
+      .catch(err => { if (!cancelled) setError(err.message || "Unable to load instructions."); });
     return () => { cancelled = true; };
-  }, [testId, accessToken]);
+  }, [testId, accessToken, retry, mode]);
 
-  const examType = test?.exam || "";
-  const isFiltered = test?.isFiltered === true || test?.type === "filtered";
-  let config = null;
-  if (isFiltered) config = INSTRUCTIONS_CONFIG["FILTERED"];
-  else if (examType.toUpperCase().includes("JEE")) config = INSTRUCTIONS_CONFIG["JEE Main"];
-  else if (examType.toUpperCase().includes("MHT")) config = INSTRUCTIONS_CONFIG["MHT-CET"];
-
-  // Function to enter fullscreen and start the exam
-  const handleStartTest = () => {
-    if (!agreed) return;
-    
-    // Store in sessionStorage to prove user came from instructions page
-    sessionStorage.setItem(`instructions_agreed_${testId}`, "true");
-
-    const elem = document.documentElement;
-    if (elem.requestFullscreen) {
-      elem.requestFullscreen().catch((err) => {
-        console.warn(`Error attempting to enable fullscreen: ${err.message} (${err.name})`);
-      });
+  const handleStartTest = async () => {
+    if (!agreed || busy.current || !data) return;
+    busy.current = true;
+    setStarting(true);
+    const root = document.documentElement;
+    const fullscreen = !document.fullscreenElement && root.requestFullscreen
+      ? root.requestFullscreen().catch(() => {}) : null;
+    try {
+      const id = await startAfterAgreement(apiFetch, accessToken, testId, mode, agreed);
+      sessionStorage.setItem("instructions_agreed_" + id, "true");
+      navigate("/exam/" + id, { replace: true });
+    } catch (err) {
+      await fullscreen;
+      if (fullscreen && document.fullscreenElement === root) await document.exitFullscreen().catch(() => {});
+      busy.current = false;
+      setStarting(false);
+      setError(err.message || "Unable to start the test.");
     }
-
-    navigate(`/exam/${testId}`);
   };
 
-  return (
-    <div className="container-centered py-8 max-w-4xl">
-      <Card className="shadow-lg rounded-2xl overflow-hidden border border-secondary-200">
-        <div className="bg-primary-600 text-white p-6 text-center">
-          <h1 className="text-3xl font-extrabold tracking-tight">Exam Instructions</h1>
-          <p className="mt-2 text-primary-100 uppercase font-semibold tracking-wider text-sm">
-            Please read carefully before proceeding
-          </p>
-        </div>
+  if (error) return <div className="guide guide-panel" role="alert">
+    <p>{error}</p>
+    <button className="btn btn-outline" onClick={() => navigate(-1)}>Go back</button>
+    <button className="btn btn-primary" onClick={() => setRetry(n => n + 1)}>Retry</button>
+  </div>;
+  if (!data) return <div className="guide guide-row" role="status"><Loader2 className="animate-spin"/> Loading instructions…</div>;
 
-        <CardBody className="p-0">
-          <div className="h-[60vh] overflow-y-auto p-6 lg:p-8 space-y-8 bg-secondary-50 custom-scrollbar">
-            
-            {/* General Instructions */}
-            <section className="bg-white p-6 rounded-xl shadow-sm border border-secondary-100">
-              <h2 className="text-xl font-bold text-secondary-900 border-b pb-2 mb-4 flex items-center gap-2">
-                <span className="bg-primary-100 text-primary-700 w-8 h-8 flex items-center justify-center rounded-full text-sm font-bold">1</span>
-                General Instructions
-              </h2>
-              {loading ? (
-                <div className="flex items-center text-secondary-500 py-4"><Loader2 className="w-5 h-5 animate-spin mr-2" /> Loading test details...</div>
-              ) : (
-                <ul className="space-y-3 text-secondary-700 ml-4">
-                  <li className="flex items-start"><span className="mr-2 text-primary-500">•</span> Total duration of the examination is <strong> {config ? config.duration : 180} {config?.duration === "Variable" ? "" : "minutes"}</strong>.</li>
-                  {config ? (
-                    config.sections.map((sec, i) => (
-                      <li key={i} className="flex items-start"><span className="mr-2 text-primary-500">•</span> {sec} section is available.</li>
-                    ))
-                  ) : (
-                    <>
-                      <li className="flex items-start"><span className="mr-2 text-primary-500">•</span> Physics & Chemistry section duration is <strong> 90 minutes</strong>.</li>
-                      <li className="flex items-start"><span className="mr-2 text-primary-500">•</span> Mathematics section duration is <strong> 90 minutes</strong>.</li>
-                    </>
-                  )}
-                  <li className="flex items-start"><span className="mr-2 text-primary-500">•</span> The clock will be set at the server. The countdown timer will run continuously.</li>
-                </ul>
-              )}
-            </section>
+  return <ExamGuide starting={starting} data={data} agreed={agreed} onAgree={setAgreed} onBack={() => navigate(-1)} onStart={handleStartTest}/>;
+}
 
-            {/* Exam Specific Rules */}
-            {config && (
-              <section className="bg-white p-6 rounded-xl shadow-sm border border-secondary-100">
-                <h2 className="text-xl font-bold text-secondary-900 border-b pb-2 mb-4 flex items-center gap-2">
-                  <span className="bg-primary-100 text-primary-700 w-8 h-8 flex items-center justify-center rounded-full text-sm font-bold">2</span>
-                  Exam Format ({examType})
-                </h2>
-                <ul className="space-y-3 text-secondary-700 ml-4">
-                  {config.rules.map((rule, i) => (
-                    <li key={i} className="flex items-start"><span className="mr-2 text-primary-500">•</span> {rule}</li>
-                  ))}
-                </ul>
-              </section>
-            )}
-
-            {/* Navigation Instructions */}
-            {!isFiltered && (
-              <section className="bg-white p-6 rounded-xl shadow-sm border border-secondary-100">
-                <h2 className="text-xl font-bold text-secondary-900 border-b pb-2 mb-4 flex items-center gap-2">
-                  <span className="bg-primary-100 text-primary-700 w-8 h-8 flex items-center justify-center rounded-full text-sm font-bold">{config ? 3 : 2}</span>
-                  Navigation Instructions
-                </h2>
-                <ul className="space-y-3 text-secondary-700 ml-4">
-                  <li className="flex items-start"><span className="mr-2 text-primary-500">•</span> You can navigate and switch between questions within the active section.</li>
-                  <li className="flex items-start"><span className="mr-2 text-primary-500">•</span> Use the <strong>"Save & Next"</strong> button to save your answer and move to the next question.</li>
-                  <li className="flex items-start"><span className="mr-2 text-primary-500">•</span> You can use <strong>"Mark for Review"</strong> to remind yourself to look at the question again.</li>
-                </ul>
-              </section>
-            )}
-
-            {/* Marking Scheme */}
-            <section className="bg-white p-6 rounded-xl shadow-sm border border-secondary-100">
-              <h2 className="text-xl font-bold text-secondary-900 border-b pb-2 mb-4 flex items-center gap-2">
-                <span className="bg-primary-100 text-primary-700 w-8 h-8 flex items-center justify-center rounded-full text-sm font-bold">{config ? 4 : 3}</span>
-                Marking Scheme
-              </h2>
-              <ul className="space-y-3 text-secondary-700 ml-4">
-                <li className="flex items-start"><span className="mr-2 text-green-500 font-bold">+</span> <strong>Correct Answer: </strong> Awards +1 mark.</li>
-                <li className="flex items-start"><span className="mr-2 text-red-500 font-bold">-</span> <strong>Wrong Answer: </strong> 0 or negative marking depending on the specific exam pattern.</li>
-                <li className="flex items-start"><span className="mr-2 text-secondary-500 font-bold">○</span> <strong>Unanswered: </strong> 0 marks awarded.</li>
-              </ul>
-            </section>
-
-            {/* Section Rules */}
-            {!isFiltered && (
-              <section className="bg-white p-6 rounded-xl shadow-sm border border-secondary-100">
-                <h2 className="text-xl font-bold text-red-700 border-b border-red-100 pb-2 mb-4 flex items-center gap-2">
-                  <span className="bg-red-100 text-red-700 w-8 h-8 flex items-center justify-center rounded-full text-sm font-bold">!</span>
-                  Strict Examination Rules
-                </h2>
-                <ul className="space-y-3 text-secondary-700 ml-4">
-                  <li className="flex items-start"><span className="mr-2 text-red-500 font-bold">✗</span> <strong>DO NOT refresh </strong> the page during the exam. Doing so may cause loss of progress.</li>
-                  <li className="flex items-start"><span className="mr-2 text-red-500 font-bold">✗</span> <strong>DO NOT exit fullscreen </strong> mode. Unwarranted navigation will be logged.</li>
-                  <li className="flex items-start"><span className="mr-2 text-red-500 font-bold">✗</span> Any violations or suspicious activity may result in an <strong>auto-submission</strong> of your test.</li>
-                </ul>
-              </section>
-            )}
-
+export function ExamGuide({ starting, data, agreed, onAgree, onBack, onStart }) {
+  const { test, testSession, attempt } = data;
+  const sections = test.sections || [];
+  const cet = /MHT/i.test(test.exam);
+  const filtered = test.isFiltered || /filtered/i.test(test.type || test.exam);
+  const end = attempt?.endsAt || testSession?.endTime;
+  const minutes = Math.ceil(test.durationMs / 60000);
+  return <main className="guide">
+    <header className="guide-banner">
+      <div>
+        <strong>{test.practiceMode ? "Personalized practice" : test.exam?.replaceAll("_", " ") || "Mock test"}</strong>
+        <h1>Exam instructions</h1>
+        <p>{test.name}</p>
+      </div>
+      {end && <TimerBar endsAt={end}/>}
+    </header>
+    <div className="guide-grid">
+      <div className="guide-stack">
+        <section className="guide-panel">
+          <h2><Layers/>Exam format</h2>
+          <div className="guide-row">
+            {minutes > 0 && <span><Clock/>{minutes} min</span>}
+            {test.totalQuestions > 0 && <span><FileText/>{test.totalQuestions} questions</span>}
           </div>
-
-          {/* Footer controls (Sticky) */}
-          <div className="bg-white p-6 border-t border-secondary-200">
-            <label className="flex items-start gap-4 p-4 mb-6 rounded-lg bg-primary-50 border border-primary-200 cursor-pointer hover:bg-primary-100 transition-colors">
-              <input
-                type="checkbox"
-                checked={agreed}
-                onChange={(e) => setAgreed(e.target.checked)}
-                className="mt-1 w-5 h-5 text-primary-600 border-secondary-300 rounded focus:ring-primary-500 focus:ring-2"
-              />
-              <span className="text-secondary-800 font-semibold md:text-lg">
-                I have read and understood the instructions. I agree to abide by the rules.
-              </span>
-            </label>
-            
-            <div className="flex justify-between items-center">
-              <button 
-                onClick={() => navigate(-1)}
-                className="px-6 py-2.5 rounded-lg border border-secondary-300 text-secondary-700 font-bold bg-white hover:bg-secondary-50 transition-colors"
-              >
-                Go Back
-              </button>
-              
-              <button
-                onClick={handleStartTest}
-                disabled={!agreed}
-                className={`px-8 py-3 rounded-lg font-bold text-white shadow-md transition-all ${
-                  agreed 
-                    ? "bg-green-600 hover:bg-green-700 hover:shadow-lg transform hover:-translate-y-0.5" 
-                    : "bg-secondary-300 cursor-not-allowed"
-                }`}
-              >
-                Start Test
-              </button>
-            </div>
+          <div className="guide-sections">
+            {sections.map((s,i) => <div key={s.sectionId || i}>
+              <b>{String(i+1).padStart(2,"0")}</b>{s.name}
+              {(cet || test.practiceMode) && s.durationMs > 0 && <small>{Math.ceil(s.durationMs / 60000)} min</small>}
+            </div>)}
           </div>
-        </CardBody>
-      </Card>
+          {filtered ? <p>Answer questions in any order. You can return to any question before submitting.</p>
+            : cet && sections.length > 1 ? <p>Complete Physics and Chemistry first. Mathematics unlocks when you submit the first section or its time expires. You cannot return to the first section.</p>
+            : /JEE/i.test(test.exam) && !test.practiceMode ? <p>All subjects are open from the start. You can switch between them at any time.</p>
+            : <p>Use the question palette to move within the active section.</p>}
+        </section>
+        <section className="guide-panel">
+          <h2><Compass/>Answering questions</h2>
+          <dl>
+            <div><dt>Save &amp; Next</dt><dd>Save your answer and move to the next question.</dd></div>
+            <div><dt>Mark for Review</dt><dd>Flag a question to revisit before the section closes.</dd></div>
+            <div><dt>Question palette</dt><dd>Select a number to jump to that question. Check the status colors to find unanswered questions.</dd></div>
+          </dl>
+        </section>
+      </div>
+      <div className="guide-stack">
+        <section className="guide-panel">
+          <h2><Calculator/>Marking scheme</h2>
+          <Marking marking={test.marking} sections={sections}/>
+        </section>
+        <section className="guide-panel guide-rules">
+          <h2><ShieldCheck/>Exam rules</h2>
+          <ul>
+            <li>{end ? "This attempt is already timed. Going back won’t pause it." : "The timer starts when you click Start Test below. Resuming an existing attempt keeps its original deadline."}</li>
+            <li>Stay in fullscreen. Avoid switching tabs, refreshing the page or right-clicking.</li>
+            <li>Repeated violations can automatically submit your test.</li>
+          </ul>
+        </section>
+      </div>
     </div>
-  );
+    <footer className="guide-panel">
+      <label><input type="checkbox" disabled={starting} checked={agreed} onChange={e => onAgree(e.target.checked)}/>
+        I have read and understood the instructions and agree to follow the exam rules.
+      </label>
+      <div className="guide-row">
+        <button className="btn btn-outline" disabled={starting} onClick={onBack}><ArrowLeft/>Go back</button>
+        <button className="btn btn-primary" disabled={!agreed || starting} onClick={onStart}><Maximize/>{starting ? "Starting…" : "Start Test"}</button>
+      </div>
+    </footer>
+  </main>;
 }

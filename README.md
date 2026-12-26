@@ -37,7 +37,7 @@ ExamEdge bridges the gap between practice and perfection. It offers a secure, fe
 * **Automated Penalty**: Auto-submits the exam immediately after 3 warnings are triggered, maintaining exam integrity.
 
 ### 🤖 6. AI Features
-* **Smart Analytics**: Leverages the Groq API (powered by Llama 3) to generate comprehensive performance analysis for students.
+* **Smart Analytics**: Leverages the Groq API (powered by GPT-OSS 20B) to generate comprehensive performance analysis for students.
 * **Personalized Insights**: Highlights specific strengths, pinpoints weak topics, and provides actionable study recommendations.
 * **Fault Tolerance**: Includes an automatic fallback system to ensure the process continues gracefully if the AI service is temporarily unavailable.
 
@@ -77,7 +77,7 @@ ExamEdge bridges the gap between practice and perfection. It offers a secure, fe
 * **MongoDB** (with Mongoose ODM)
 
 ### AI Integration
-* **Groq API** (Llama 3 for blazing fast text generation and data analysis)
+* **Groq API** (GPT-OSS 20B for fast text generation and data analysis)
 
 ---
 
@@ -229,3 +229,19 @@ Contributions are always welcome! How to participate:
 ## 📄 License
 
 Distributed under the MIT License. See `LICENSE` for more information.
+
+## Engineering audit and verification
+
+Run `npm test` at the repository root for the backend and frontend regression suites. See the [engineering audit](./ENGINEERING_AUDIT.md) for measured results, index rollout, production settings, and remaining release checks.
+
+## Personalized practice
+
+Open **Dashboard → Personalized practice** as a student. See the [algorithm, API, database and testing guide](./PERSONALIZED_PRACTICE.md). Run `npm test` for regression tests and `npm run test:practice` for the isolated local MongoDB integration test.
+
+## Exam interface convention
+
+Use StudyExamLayout for every test, including JEE, MHT-CET, filtered, single-subject and personalized practice. Keep exam-specific timers, section locks and navigation in adapters. Start test opens instructions first. Require agreement before entering fullscreen.
+
+## Student score prediction
+
+See [the ML setup and API guide](ml/README.md) and [the model comparison report](ml/reports/README.md). The prediction panel uses the private local service. No synthetic forecast can be released to students.

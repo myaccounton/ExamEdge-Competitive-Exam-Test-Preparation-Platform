@@ -5,6 +5,7 @@ import { Button } from "../ui/Button";
  * Exam footer with navigation buttons
  */
 export function ExamFooter({
+  finalAction,
   questionNumber,
   totalQuestions,
   canGoBack = true,
@@ -48,14 +49,15 @@ export function ExamFooter({
           Save & Next
         </Button>
 
-        <Button
-          variant="secondary"
-          size="sm"
-          disabled={!canGoNext}
-          onClick={onNext}
-        >
-          Next →
-        </Button>
+        {finalAction ? (
+          <Button variant={finalAction.variant} size="sm" onClick={finalAction.onClick}>
+            {finalAction.label}
+          </Button>
+        ) : (
+          <Button variant="secondary" size="sm" disabled={!canGoNext} onClick={onNext}>
+            Next →
+          </Button>
+        )}
       </div>
     </div>
   );

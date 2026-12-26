@@ -16,6 +16,8 @@ function shapeAnalyticsPayload(built) {
 
   return {
     scoreTrend: built.scoreTrend || [],
+    practiceSubjects: built.practiceSubjects || [],
+    practiceCount: built.practiceCount || 0,
     subjectAccuracy: built.subjectAccuracy || [],
     subjectDistribution,
     weakTopics: built.weakTopics || [],
@@ -47,13 +49,9 @@ function shapeAnalyticsPayload(built) {
 export async function getAnalytics(req, res, next) {
   try {
     const userId = parseUserId(req);
-    // eslint-disable-next-line no-console
-    console.log("Analytics requested for:", userId);
 
     const q = z.object({ limit: z.coerce.number().int().min(1).max(100).optional() }).parse(req.query);
-    const built = await buildStudentAnalytics(userId, { attemptsLimit: q.limit || 40 });
-    // eslint-disable-next-line no-console
-    console.log("Analytics trend points:", built.scoreTrend?.length ?? 0);
+    const built = await buildStudentAnalytics(userId, { attemptsLimit: q.limit || 40, fullMocksOnly: req.query.scope === "full" });
 
     const analytics = shapeAnalyticsPayload(built);
     res.json({
@@ -62,8 +60,6 @@ export async function getAnalytics(req, res, next) {
       analytics
     });
   } catch (e) {
-    // eslint-disable-next-line no-console
-    console.error("getAnalytics error:", e?.message || e);
     next(e);
   }
 }

@@ -1,3 +1,4 @@
+import { LoadingPanel } from "../components/ui/Identity";
 import React, { useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useParams } from "react-router-dom";
 import { useSelector } from "react-redux";
@@ -21,7 +22,7 @@ export function ResultsPage() {
   useEffect(() => {
     let cancelled = false;
     async function load() {
-      if (!accessToken) return;
+      if (!accessToken) { setLoading(false); return; }
       if (!attemptId) {
         setError("Missing attempt id");
         setLoading(false);
@@ -65,29 +66,34 @@ export function ResultsPage() {
     };
   }, [result]);
 
+  if (!accessToken) return <Link className="btn btn-primary" to="/login">Sign in to see your results</Link>;
+  if (error) return <Alert variant="error">{error}</Alert>;
   if (loading) {
-    return <div className="container-centered py-8 text-secondary-700">Loading result...</div>;
+    return <LoadingPanel/>;
   }
 
   return (
     <div className="container-centered py-8">
-      {error ? <Alert variant="error">{error}</Alert> : null}
       {/* Results Header */}
       <div className="text-center mb-8">
         <h1 className="text-4xl font-bold text-secondary-900 mb-2">
           Exam Complete
         </h1>
         <p className="text-lg text-secondary-600">
-          Here’s how you performed
+          {result?.practiceMode ? (result.practiceMode === "personalized" ? "Personalized practice" : "Balanced practice") : "Here’s how you performed"}
         </p>
       </div>
+
+      {result?.practiceMode && <div className="text-center mb-6">
+        <Link className="btn btn-outline" to="/personalized">Review updated priorities →</Link>
+      </div>}
 
       {/* Score Card */}
       <div className="max-w-2xl mx-auto mb-8">
         <Card className="bg-gradient-to-br from-primary-50 to-primary-100 border-2 border-primary-200">
           <CardBody className="py-8 text-center">
             <div className="mb-4">
-              <div className="inline-flex items-center justify-center w-24 h-24 rounded-full bg-white border-4 border-primary-500 mb-4">
+              <div className="inline-flex items-center justify-center w-28 h-28 rounded-full score-ring mb-4" style={{ "--score": Math.max(0, Math.min(100, normalized.score * 100 / (normalized.totalMarks || 1))) + "%" }}>
                 <div className="text-3xl font-bold text-primary-700">
                   {normalized.score}
                 </div>
@@ -101,7 +107,7 @@ export function ResultsPage() {
               {normalized.score} out of {normalized.totalMarks}
             </p>
 
-            <div className="grid grid-cols-3 gap-4 mb-6">
+            <div className="grid sm:grid-cols-3 gap-4 mb-6">
               <div>
                 <div className="text-sm text-secondary-600">Accuracy</div>
                 <div className="text-2xl font-bold text-success-700">

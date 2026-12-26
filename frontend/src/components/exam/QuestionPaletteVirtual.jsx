@@ -16,6 +16,15 @@ export function QuestionPaletteVirtual({
   const scrollerRef = useRef(null);
   const [scrollTop, setScrollTop] = useState(0);
 
+  const activePosition = indexes.indexOf(activeIndex);
+  React.useEffect(() => {
+    const box = scrollerRef.current;
+    if (!box || activePosition < 0) return;
+    const top = Math.floor(activePosition / COLS) * (ITEM + GAP);
+    if (top < box.scrollTop) box.scrollTop = top;
+    else if (top + ITEM > box.scrollTop + height) box.scrollTop = top + ITEM - height;
+  }, [activePosition, height]);
+
   const rows = Math.ceil(indexes.length / COLS);
   const totalHeight = rows * (ITEM + GAP);
 
@@ -23,7 +32,7 @@ export function QuestionPaletteVirtual({
     const start = Math.max(0, Math.floor(scrollTop / (ITEM + GAP)) - 2);
     const end = Math.min(rows, start + Math.ceil(height / (ITEM + GAP)) + 4);
     return { startRow: start, endRow: end };
-  }, [scrollTop, rows]);
+  }, [scrollTop, rows, height]);
 
   const visible = [];
   for (let r = startRow; r < endRow; r += 1) {
@@ -66,4 +75,3 @@ export function QuestionPaletteVirtual({
     </div>
   );
 }
-

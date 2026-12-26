@@ -1,3 +1,5 @@
+import { generatePractice } from "./practice/generate.js";
+import { HttpError } from "../middleware/errorHandler.js";
 import mongoose from "mongoose";
 import { Test } from "../models/Test.js";
 import { TestAttempt } from "../models/TestAttempt.js";
@@ -110,12 +112,24 @@ export async function getTestById(id) {
   return test;
 }
 
-export async function startTest({ userId, testId, sessionId, deviceId = "" }) {
+const starting = new Set();
+export async function startTest(options) {
+  const key = String(options.userId);
+  if (starting.has(key)) throw new HttpError(409, "A test is already starting. Please retry.", "START_BUSY");
+  starting.add(key);
+  try { return await startOrResume(options); }
+  finally { starting.delete(key); }
+}
+
+async function startOrResume({ userId, testId, sessionId, deviceId = "", personalized = false }) {
   if (!mongoose.isValidObjectId(testId)) throw badRequest("Invalid testId", "INVALID_ID");
   const test = await Test.findById(testId).lean();
   if (!test || !test.isActive) throw notFound("Test not found");
 
   const existing = await TestAttempt.findOne({ userId, testId, status: "in_progress" });
+  if (existing && personalized && !existing.practice) {
+    throw new HttpError(409, "Finish the standard attempt for this template first, or choose a different test.", "STANDARD_ACTIVE");
+  }
   if (existing) {
     // If a user has only one active tab now but an older in-progress attempt
     // carries a previous session id, rotate the session to the current one
@@ -130,7 +144,7 @@ export async function startTest({ userId, testId, sessionId, deviceId = "" }) {
       existing.deviceId = deviceId || existing.deviceId;
       await existing.save();
     }
-    return { test, attempt: existing.toObject(), resumed: true };
+    return { test: existing.practice?.template || test, attempt: existing.toObject(), resumed: true };
   }
 
   const user = await User.findById(userId);
@@ -143,10 +157,16 @@ export async function startTest({ userId, testId, sessionId, deviceId = "" }) {
     throw forbidden("Payment required", "PAYMENT_REQUIRED");
   }
 
+  // Validate the full paper before charging an attempt.
+  const generated = personalized ? await generatePractice(test,userId) : null;
+  const questionIds = generated?.questionIds || await pickQuestionsForTest(test);
+  const { name, version, exam, durationMs, totalQuestions, sections: templateSections, marking } = test;
+  const practice = generated ? {
+    mode: generated.summary.mode,
+    template: { name, version, exam, durationMs, totalQuestions, sections: [...templateSections].sort((a,b) => a.order-b.order), marking }
+  } : undefined;
   user.testsAttempted = (user.testsAttempted || 0) + 1;
   await user.save();
-
-  const questionIds = await pickQuestionsForTest(test);
   const startedAt = new Date();
   const endsAt = new Date(startedAt.getTime() + test.durationMs);
   const sections = buildSectionStates(test, startedAt);
@@ -161,6 +181,7 @@ export async function startTest({ userId, testId, sessionId, deviceId = "" }) {
     startedAt,
     endsAt,
     questionIds,
+    practice,
     answers: [],
     sections,
     currentSectionId: sections[0]?.sectionId || "",
@@ -188,7 +209,7 @@ export async function autosaveAttempt({ userId, attemptId, sessionId, revision, 
     throw forbidden("Time over", "TIME_OVER");
   }
 
-  const test = await Test.findById(attempt.testId).lean();
+  const test = attempt.practice?.template || await Test.findById(attempt.testId).select("sections").lean();
   if (!test) throw notFound("Test not found");
 
   const answers = patch.answers || [];
@@ -245,7 +266,7 @@ export async function submitAttempt({ userId, attemptId, sessionId, submitIdempo
   if (attempt.status !== "in_progress") throw forbidden("Attempt is not active", "ATTEMPT_NOT_ACTIVE");
   if (attempt.sessionId !== sessionId) throw forbidden("Session mismatch", "MULTI_TAB");
 
-  const test = await Test.findById(attempt.testId).lean();
+  const test = attempt.practice?.template || await Test.findById(attempt.testId).lean();
   if (!test) throw notFound("Test not found");
 
   const timedOut = now > attempt.endsAt;
@@ -376,6 +397,7 @@ export async function getAttemptResult({ userId, attemptId }) {
 
   return {
     attemptId: attempt._id.toString(),
+    practiceMode: attempt.practice?.mode,
     score: attempt.score || 0,
     totalMarks: attempt.totalMarks || 0,
     accuracy: attempt.accuracy || 0,

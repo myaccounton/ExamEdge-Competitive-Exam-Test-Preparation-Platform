@@ -5,6 +5,7 @@
   "type": "module",
   "main": "server.js",
   "scripts": {
+    "db:analytics-index": "node scripts/analyticsIndex.js",
     "dev": "node server.js",
     "dev:watch": "node --watch server.js",
     "seed:demo": "node scripts/seedDemo.js",

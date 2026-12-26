@@ -29,18 +29,19 @@ function defaultMhtSectionState() {
   };
 }
 
-export async function startSession(req, res, next) {
+export async function startSession(req, res, next, personalized = false) {
   try {
     const body = z.object({ testId: z.string().min(1), sessionId: z.string().min(8) }).parse(req.body);
-    const test = await Test.findById(body.testId).lean();
-    if (!test || !test.isActive) throw notFound("Test not found");
 
     const started = await startTest({
+      personalized,
       userId: req.user.id,
       testId: body.testId,
       sessionId: body.sessionId
     });
 
+    const { test } = started;
+    const mode = started.attempt.practice?.mode;
     const attemptId = started.attempt._id?.toString?.() || started.attempt.id || started.attempt._id;
     const existingSession = await TestSession.findOne({
       userId: req.user.id,
@@ -48,13 +49,19 @@ export async function startSession(req, res, next) {
       status: "in-progress"
     });
     if (existingSession) {
-      return res.json({ ok: true, testSessionId: existingSession._id.toString(), resumed: true });
+      return res.json({ ok: true, testSessionId: existingSession._id.toString(), mode, resumed: true });
     }
 
     const subjectTimers = deriveSubjectTimers(test);
     const durationSeconds = Math.max(0, Math.floor(Number(test.durationMs || 0) / 1000));
     const isMht = String(test.exam || "").toUpperCase().includes("MHT");
     const mht = isMht ? defaultMhtSectionState() : null;
+    if (mode && mht) {
+      // Combine the existing PC windows without double-counting shared sections.
+      const seconds = regex => test.sections.filter(s => s.subjects.some(x => regex.test(x)))
+        .reduce((sum,s) => sum + s.durationMs / 1000,0);
+      mht.sectionTimers = { pc:seconds(/physics|chemistry/i), mathematics:seconds(/math/i) };
+    }
     const session = await TestSession.create({
       userId: req.user.id,
       testId: body.testId,
@@ -68,7 +75,7 @@ export async function startSession(req, res, next) {
       ...(mht ? mht : {})
     });
 
-    res.status(201).json({ ok: true, testSessionId: session._id.toString(), resumed: false });
+    res.status(201).json({ ok: true, testSessionId: session._id.toString(), mode, resumed: false });
   } catch (e) {
     next(e);
   }
@@ -78,12 +85,19 @@ export async function getSessionBootstrap(req, res, next) {
   try {
     const sessionId = z.string().min(1).parse(req.params.testSessionId);
     if (!mongoose.isValidObjectId(sessionId)) throw badRequest("Invalid session id");
-    const session = await TestSession.findOne({ _id: sessionId, userId: req.user.id }).lean();
+    const session = await TestSession.findOne({ _id: sessionId, userId: req.user.id })
+      .select("attemptId testId status subjectTimers startTime endTime durationSeconds sectionTimers sectionStatus activeSection")
+      .lean();
     if (!session) throw notFound("Test session not found");
 
-    const attempt = await TestAttempt.findById(session.attemptId).lean();
+    const [attempt, published] = await Promise.all([
+      TestAttempt.findById(session.attemptId)
+        .select("practice sessionId testId exam status startedAt endsAt questionIds answers sections currentSectionId lastSavedAt revision")
+        .lean(),
+      Test.findById(session.testId).select("exam name durationMs totalQuestions sections marking").lean()
+    ]);
     if (!attempt) throw notFound("Attempt not found");
-    const test = await Test.findById(session.testId).lean();
+    const test = attempt.practice?.template || published;
     if (!test) throw notFound("Test not found");
 
     let endsAt = attempt.endsAt;
@@ -110,7 +124,8 @@ export async function getSessionBootstrap(req, res, next) {
         activeSection: session.activeSection
       },
       test: {
-        id: test._id.toString(),
+        id: session.testId.toString(),
+        practiceMode: attempt.practice?.mode,
         exam: test.exam,
         name: test.name,
         durationMs: test.durationMs,
@@ -154,6 +169,7 @@ export async function saveSessionTimers(req, res, next) {
         ,
         sectionTimers: z
           .object({
+            pc: z.coerce.number().int().min(0).optional(),
             physics: z.coerce.number().int().min(0).optional(),
             chemistry: z.coerce.number().int().min(0).optional(),
             mathematics: z.coerce.number().int().min(0).optional(),
@@ -162,13 +178,14 @@ export async function saveSessionTimers(req, res, next) {
           .optional(),
         sectionStatus: z
           .object({
+            pc: z.enum(["not-started", "in-progress", "completed"]).optional(),
             physics: z.enum(["not-started", "in-progress", "completed"]).optional(),
             chemistry: z.enum(["not-started", "in-progress", "completed"]).optional(),
             mathematics: z.enum(["locked", "not-started", "in-progress", "completed"]).optional(),
             biology: z.enum(["locked", "not-started", "in-progress", "completed"]).optional()
           })
           .optional(),
-        activeSection: z.enum(["physics", "chemistry", "mathematics", "biology"]).optional()
+        activeSection: z.enum(["pc", "physics", "chemistry", "mathematics", "biology"]).optional()
       })
       .parse(req.body);
     const sessionId = z.string().min(1).parse(req.params.testSessionId);

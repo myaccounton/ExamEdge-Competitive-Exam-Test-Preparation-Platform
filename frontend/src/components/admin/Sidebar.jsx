@@ -9,20 +9,17 @@ export function Sidebar({ activeTab, onTabChange }) {
   ];
 
   return (
-    <aside className="w-64 bg-gray-900 text-white hidden md:flex flex-col flex-shrink-0 h-full">
-      <div className="p-6">
-        <h2 className="text-2xl font-bold tracking-wider">ExamEdge</h2>
-        <p className="text-gray-400 text-sm mt-1">Admin Panel</p>
-      </div>
-      <nav className="mt-6 flex-1 px-4 space-y-2">
+    <aside className="admin-rail md:w-56 text-white flex-shrink-0">
+      <h2 className="hidden md:block px-6 pt-6 pb-2 text-sm text-indigo-200">Administration</h2>
+      <nav aria-label="Admin sections" className="grid grid-cols-2 md:grid-cols-1 gap-1 p-3">
         {tabs.map((tab) => (
           <button
-            key={tab.id}
+            key={tab.id} aria-pressed={activeTab === tab.id}
             onClick={() => onTabChange(tab.id)}
             className={`w-full text-left px-4 py-3 rounded-xl transition-all font-medium ${
               activeTab === tab.id
-                ? 'bg-blue-600 text-white shadow-md'
-                : 'text-gray-400 hover:bg-gray-800 hover:text-white'
+                ? 'bg-indigo-600 text-white shadow-md'
+                : 'text-indigo-100 hover:bg-indigo-900 hover:text-white'
             }`}
           >
             {tab.label}

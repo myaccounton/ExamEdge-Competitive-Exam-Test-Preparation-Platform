@@ -26,29 +26,6 @@ function canViewStudentAnalytics(paramName) {
   };
 }
 
-/**
- * Mount at: app.use("/api", analyticsApiRoutes)
- * → GET /api/analytics/:userId
- * → GET /api/analytics/student/:id
- */
-export const analyticsApiRoutes = Router();
-analyticsApiRoutes.get(
-  "/analytics/student/:id",
-  authMiddleware(),
-  canViewStudentAnalytics("id"),
-  getAnalytics
-);
-analyticsApiRoutes.get(
-  "/analytics/:userId",
-  authMiddleware(),
-  canViewStudentAnalytics("userId"),
-  getAnalytics
-);
-
-/**
- * Mount at: app.use("/api/analytics", analyticsShallowRoutes) and app.use("/analytics", analyticsShallowRoutes)
- * → GET /api/analytics/:userId, GET /analytics/:userId
- */
 export const analyticsShallowRoutes = Router();
 analyticsShallowRoutes.get("/student/:id", authMiddleware(), canViewStudentAnalytics("id"), getAnalytics);
 analyticsShallowRoutes.get("/:userId", authMiddleware(), canViewStudentAnalytics("userId"), getAnalytics);

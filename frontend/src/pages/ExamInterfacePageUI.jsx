@@ -1,3 +1,4 @@
+import { createSaveQueue, saveEvents, saveBackup } from "../utils/examPersistence";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSelector } from "react-redux";
 import { useNavigate, useParams } from "react-router-dom";
@@ -12,6 +13,10 @@ import { CheatingWarningModal } from "../components/exam/CheatingWarningModal.js
 
 export function ExamInterfacePageUI() {
   const { testId: testSessionId } = useParams();
+  return <ExamSession key={testSessionId} testSessionId={testSessionId} />;
+}
+
+function ExamSession({ testSessionId }) {
   const nav = useNavigate();
   const { accessToken, user } = useSelector((s) => s.auth);
 
@@ -23,15 +28,18 @@ export function ExamInterfacePageUI() {
   const [currentIndex, setCurrentIndex] = useState(0); // index into `questions`
   const [answers, setAnswers] = useState(() => new Map());
   const [visitedQuestions, setVisitedQuestions] = useState(() => new Set());
-  const [revision, setRevision] = useState(0);
+  const [enqueueSave] = useState(createSaveQueue);
   const [showSubmitConfirm, setShowSubmitConfirm] = useState(false);
   const [showSectionSubmitModal, setShowSectionSubmitModal] = useState(false);
   const [subjectTimers, setSubjectTimers] = useState({ physics: 0, chemistry: 0, math: 0, biology: 0 });
   const [activeSubject, setActiveSubject] = useState("physics"); // physics | chemistry | math
   const isFiltered = test?.isFiltered === true || test?.type === "filtered";
   const isMht = !isFiltered && test?.exam?.includes("MHT");
-  const isSingleSubject = isFiltered || test?.subjects?.length === 1 || (questions.length > 0 && new Set(questions.map(q => String(q.subject || "").toLowerCase())).size === 1);
-  const isMhtPcm = isMht && String(test?.exam || "").toUpperCase().includes("PCM") && !isSingleSubject;
+  const singleQuestionSubject = useMemo(() => questions.length > 0 &&
+    questions.every(q => String(q.subject || "").toLowerCase() === String(questions[0].subject || "").toLowerCase()), [questions]);
+  const isSingleSubject = isFiltered || test?.subjects?.length === 1 || singleQuestionSubject;
+  const groupedPC = test?.sections?.some(s => s.subjects.some(x => /physics/i.test(x)) && s.subjects.some(x => /chemistry/i.test(x)));
+  const isMhtPcm = (!test?.practiceMode || groupedPC) && isMht && String(test?.exam || "").toUpperCase().includes("PCM") && !isSingleSubject;
   const [sectionStatus, setSectionStatus] = useState({
     pc: "not-started",
     physics: "not-started",
@@ -96,7 +104,7 @@ export function ExamInterfacePageUI() {
   }, []);
 
   const answersRef = useRef(answers);
-  const revisionRef = useRef(revision);
+  const revisionRef = useRef(0);
   const attemptRef = useRef(attempt);
   const questionsRef = useRef(questions);
   const subjectTimersRef = useRef(subjectTimers);
@@ -106,9 +114,6 @@ export function ExamInterfacePageUI() {
   useEffect(() => {
     answersRef.current = answers;
   }, [answers]);
-  useEffect(() => {
-    revisionRef.current = revision;
-  }, [revision]);
   useEffect(() => {
     attemptRef.current = attempt;
   }, [attempt]);
@@ -191,16 +196,19 @@ export function ExamInterfacePageUI() {
     }
   }, [accessToken, attempt?.id, examClientSessionId, testSessionId, nav]);
 
+  const recordViolation = useCallback(type => setWarning({ show: true, type }), []);
+  const recordNetwork = useCallback(event => networkQueueRef.current.push(event), []);
+  const recordCheat = useCallback(event => {
+    cheatQueueRef.current.push(event);
+    setWarning({ show: true, type: event.kind });
+    handleCheatEvent(event);
+  }, [handleCheatEvent]);
   useExamSecurity({
     channelKey: `examedge_guard_${testSessionId}`,
     sessionId: examClientSessionId,
     isSubmittingRef,
-    onCheat: (evt) => {
-      cheatQueueRef.current.push(evt);
-      setWarning({ show: true, type: evt.kind });
-      handleCheatEvent(evt);
-    },
-    onNetwork: (evt) => networkQueueRef.current.push(evt),
+    onCheat: recordCheat,
+    onNetwork: recordNetwork,
   });
 
   useEffect(() => {
@@ -225,7 +233,7 @@ export function ExamInterfacePageUI() {
         if (cancelled) return;
 
         setTest(data.test);
-        setAttempt(data.attempt);
+
         const sid = data.attempt?.sessionId;
         if (sid && typeof sid === "string") {
           setExamClientSessionId(sid);
@@ -235,10 +243,14 @@ export function ExamInterfacePageUI() {
             // ignore
           }
         }
-        setRevision(data.attempt.revision || 0);
+        revisionRef.current = data.attempt.revision || 0;
+        try {
+          const savedOffset = Number(localStorage.getItem("ee_timer_offset_" + data.attempt.id));
+          if (Number.isFinite(savedOffset) && savedOffset > 0) setTimerOffsetMs(savedOffset);
+        } catch { /* optional local storage */ }
         setSubjectTimers(data.testSession?.subjectTimers || { physics: 0, chemistry: 0, math: 0, biology: 0 });
         if (data.test?.exam?.includes("MHT") && String(data.test?.exam || "").toUpperCase().includes("PCM")) {
-          const defaultTimers = { pc: 5400, mathematics: 5400 };
+          const defaultTimers = data.test.practiceMode ? data.testSession.sectionTimers : { pc: 5400, mathematics: 5400 };
           const rawTimers = data.testSession?.sectionTimers || {};
           const safeTimers = {
             pc: Math.max(0, Number.isFinite(Number(rawTimers.pc)) ? Number(rawTimers.pc) : defaultTimers.pc),
@@ -269,7 +281,14 @@ export function ExamInterfacePageUI() {
         });
         if (cancelled) return;
 
-        setQuestions(qData.items || []);
+        // Publish the attempt only after questions and the existing backup are ready.
+        if (!qData.items?.length) throw new Error("No questions available for this session.");
+        if (data.test.practiceMode && qData.items.length !== data.test.totalQuestions) {
+          throw new Error("The question bank changed. This paper cannot be opened with missing questions.");
+        }
+        setAttempt(data.attempt);
+        setQuestions(qData.items);
+        activeQStartedAtRef.current = Date.now();
 
         const m = new Map();
         const visited = new Set();
@@ -291,13 +310,13 @@ export function ExamInterfacePageUI() {
             const parsed = JSON.parse(backup);
             if (parsed?.answers) {
               const restored = new Map(parsed.answers);
-              setAnswers(restored);
+              setAnswers(new Map([...m, ...restored]));
             }
             if (parsed?.visitedQuestions) setVisitedQuestions(new Set(parsed.visitedQuestions));
             if (parsed?.subjectTimers) setSubjectTimers(parsed.subjectTimers);
             if (parsed?.sectionStatus) setSectionStatus(parsed.sectionStatus);
             if (parsed?.sectionTimers) {
-              const dt = { pc: 5400, mathematics: 5400 };
+              const dt = data.test.practiceMode ? data.testSession.sectionTimers : { pc: 5400, mathematics: 5400 };
               const t = parsed.sectionTimers || {};
               setSectionTimers({
                 pc: Math.max(0, Number(t.pc || 0)) || dt.pc,
@@ -324,6 +343,14 @@ export function ExamInterfacePageUI() {
   useEffect(() => {
     if (initializedQuestionRef.current) return;
     if (!questions.length) return;
+    if (test?.practiceMode) {
+      const section = test.sections.find(s => s.sectionId === attempt?.currentSectionId);
+      const first = Math.max(0,questions.findIndex(q => section?.subjects.includes(q.subject)));
+      initializedQuestionRef.current = true;
+      setCurrentIndex(first);
+      setActiveSubject(subjectKeyFromQuestion(questions[first]));
+      return;
+    }
     // Start exam from Physics question when present; else fallback to first.
     const physicsIdx = questions.findIndex((q) => subjectKeyFromQuestion(q) === "physics");
     const nextIdx = physicsIdx >= 0 ? physicsIdx : 0;
@@ -338,38 +365,37 @@ export function ExamInterfacePageUI() {
       if (!physicsSection?.sectionId) return a;
       return { ...a, currentSectionId: physicsSection.sectionId };
     });
-  }, [questions, test]);
+  }, [questions, test, attempt?.currentSectionId]);
 
   const endsAt = attempt?.endsAt;
 
   const [timeTick, setTimeTick] = useState(0);
   useEffect(() => {
+    if (!endsAt) return;
     const id = setInterval(() => setTimeTick((x) => x + 1), 1000);
     return () => clearInterval(id);
-  }, []);
+  }, [endsAt]);
 
-  const [timerOffsetMs, setTimerOffsetMs] = useState(() => {
-    return Number(localStorage.getItem(`ee_timer_offset_${attempt?.id}`) || 0);
-  });
+  const [timerOffsetMs, setTimerOffsetMs] = useState(0);
   const interfaceMountTimeRef = useRef(Date.now());
 
   useEffect(() => {
-    if (isMht && activeSection && timerOffsetMs === 0) {
+    if (!test?.practiceMode && isMht && activeSection && timerOffsetMs === 0) {
       const offset = Date.now() - interfaceMountTimeRef.current;
       setTimerOffsetMs(offset);
-      if (attempt?.id) localStorage.setItem(`ee_timer_offset_${attempt.id}`, offset.toString());
+      if (attempt?.id) saveBackup("ee_timer_offset_" + attempt.id, offset);
     }
-  }, [isMht, activeSection, timerOffsetMs, attempt?.id]);
+  }, [test?.practiceMode, isMht, activeSection, timerOffsetMs, attempt?.id]);
 
   const timeLeftSec = useMemo(() => {
     if (!attempt?.endsAt) return 0;
-    if (isMht && !activeSection) {
+    if (!test?.practiceMode && isMht && !activeSection) {
       return Math.max(0, Math.floor(Number(test?.durationMs || 0) / 1000));
     }
     const t = new Date(attempt.endsAt).getTime() + timerOffsetMs;
     if (Number.isNaN(t)) return 0;
     return Math.max(0, Math.floor((t - Date.now()) / 1000));
-  }, [attempt?.endsAt, timeTick, isMht, activeSection, test?.durationMs, timerOffsetMs]);
+  }, [test?.practiceMode, attempt?.endsAt, timeTick, isMht, activeSection, test?.durationMs, timerOffsetMs]);
 
   const timeLeftSecRef = useRef(0);
   useEffect(() => {
@@ -410,6 +436,7 @@ export function ExamInterfacePageUI() {
     const q = questions[currentIndex];
     if (!q) return;
     setVisitedQuestions((prev) => {
+      if (prev.has(String(q._id))) return prev;
       const next = new Set(prev);
       next.add(String(q._id));
       return next;
@@ -417,12 +444,12 @@ export function ExamInterfacePageUI() {
     setActiveSubject(subjectKeyFromQuestion(q));
   }, [currentIndex, questions]);
 
-  const autosave = useCallback(
+  const persistAttempt = useCallback(
     async ({ reason = "interval" } = {}) => {
       if (!accessToken) return;
       if (!examClientSessionId || examClientSessionId.length < 8) return;
       const currentAttempt = attemptRef.current;
-      if (!currentAttempt?.id) return;
+      if (!currentAttempt?.id || isSubmittingRef.current) return;
       try {
         const payloadAnswers = [];
         for (const q of questionsRef.current) {
@@ -439,32 +466,37 @@ export function ExamInterfacePageUI() {
           });
         }
 
-        const cheatEvents = cheatQueueRef.current.splice(0, cheatQueueRef.current.length);
-        const networkEvents = networkQueueRef.current.splice(0, networkQueueRef.current.length);
+        const data = await saveEvents(
+          cheatQueueRef.current,
+          networkQueueRef.current,
+          ({ cheatEvents, networkEvents }) => apiFetch("/tests/autosave", {
+            method: "POST",
+            token: accessToken,
+            body: {
+              attemptId: currentAttempt.id,
+              sessionId: examClientSessionId,
+              revision: revisionRef.current,
+              currentSectionId: currentAttempt.currentSectionId,
+              answers: payloadAnswers,
+              cheatEvents,
+              networkEvents,
+              sectionProgress: sectionStatusRef.current,
+              meta: { reason },
+            },
+          })
+        );
 
-        const data = await apiFetch("/tests/autosave", {
-          method: "POST",
-          token: accessToken,
-          body: {
-            attemptId: currentAttempt.id,
-            sessionId: examClientSessionId,
-            revision: revisionRef.current,
-            currentSectionId: currentAttempt.currentSectionId,
-            answers: payloadAnswers,
-            cheatEvents,
-            networkEvents,
-            sectionProgress: sectionStatusRef.current,
-            meta: { reason },
-          },
-        });
-
-        setRevision(data.revision);
+        revisionRef.current = data.revision;
       } catch (e) {
         setError(e.message);
       }
     },
     [accessToken, examClientSessionId]
   );
+
+  const autosave = useCallback(options =>
+    enqueueSave(() => persistAttempt(options), options.reason === "interval"),
+    [enqueueSave, persistAttempt]);
 
   useEffect(() => {
     if (!attempt?.id) return;
@@ -477,7 +509,7 @@ export function ExamInterfacePageUI() {
       activeSection,
       activeSubject
     };
-    localStorage.setItem(localBackupKey, JSON.stringify(backup));
+    saveBackup(localBackupKey, backup);
   }, [answers, visitedQuestions, subjectTimers, sectionStatus, sectionTimers, activeSection, activeSubject, attempt?.id, localBackupKey]);
 
   useEffect(() => {
@@ -487,14 +519,6 @@ export function ExamInterfacePageUI() {
     return () => clearInterval(id);
   }, [attempt?.id, autosave]);
 
-  useEffect(() => {
-    if (!attempt?.id || !test?.exam?.includes("MHT")) return;
-    const id = setInterval(() => {
-      // Legacy subject timer ticking (kept for older UI pieces). MHT section timers are handled separately.
-      setSubjectTimers((prev) => ({ ...prev }));
-    }, 1000);
-    return () => clearInterval(id);
-  }, [attempt?.id, activeSubject, test?.exam]);
 
   useEffect(() => {
     if (!attempt?.id) return;
@@ -530,6 +554,7 @@ export function ExamInterfacePageUI() {
     const currentAttempt = attemptRef.current;
     if (!currentAttempt?.id) return;
 
+    if (isSubmittingRef.current) return;
     window.__EXAM_SUBMITTING__ = true;
     isSubmittingRef.current = true;
 
@@ -542,6 +567,8 @@ export function ExamInterfacePageUI() {
         // ignore fullscreen exit errors
       }
       const payloadResponses = [];
+      const activeId = String(questionsRef.current[lastIndexRef.current]?._id);
+      const activeMs = Math.max(0, Date.now() - activeQStartedAtRef.current);
       for (const q of questionsRef.current) {
         const a = answersRef.current.get(String(q._id));
         if (!a) continue;
@@ -553,7 +580,7 @@ export function ExamInterfacePageUI() {
           questionId: String(q._id),
           selectedOption: q.type === "MCQ" ? a.selectedOptionKey : a.numericalValue,
           type: q.type,
-          timeTaken: Math.max(0, Math.floor(Number(a.timeSpentMs || 0)))
+          timeTaken: Math.max(0, Math.floor(Number(a.timeSpentMs || 0) + (String(q._id) === activeId ? activeMs : 0)))
         });
       }
       const computedTimeUsed = payloadResponses.reduce((sum, r) => sum + Number(r.timeTaken || 0), 0);
@@ -569,10 +596,12 @@ export function ExamInterfacePageUI() {
           timeLeft: timeLeftSecRef.current
         },
       });
-      localStorage.removeItem(localBackupKey);
+      try { localStorage.removeItem(localBackupKey); } catch { /* storage unavailable */ }
       window.dispatchEvent(new CustomEvent("examedge-analytics-refresh"));
       nav(`/result/${data?.result?.attemptId || data?.attemptId || currentAttempt.id}`);
     } catch (e) {
+      window.__EXAM_SUBMITTING__ = false;
+      isSubmittingRef.current = false;
       setError(e.message);
     }
   }, [accessToken, nav, examClientSessionId, testSessionId, localBackupKey]);
@@ -596,7 +625,7 @@ export function ExamInterfacePageUI() {
   const currentQuestion = questions[currentIndex];
   const currentAnswer = currentQuestion ? answers.get(String(currentQuestion._id)) || {} : {};
 
-  const sections = isFiltered ? [] : (test?.sections || []);
+  const sections = useMemo(() => isFiltered ? [] : (test?.sections || []), [isFiltered, test?.sections]);
   const activeSectionId = attempt?.currentSectionId || sections[0]?.sectionId || "";
 
   const sectionQuestionIndexes = useMemo(() => {
@@ -694,6 +723,9 @@ export function ExamInterfacePageUI() {
 
   const onSwitchSection = useCallback(
     async (sectionId) => {
+      const target = sections.find(s => s.sectionId === sectionId);
+      const first = questions.findIndex(q=>target?.subjects.includes(q.subject));
+      if (first >= 0 && !target.subjects.includes(questions[currentIndex]?.subject)) goToQuestion(first);
       setAttempt((a) => {
         if (!a) return a;
         const next = { ...a, currentSectionId: sectionId };
@@ -703,7 +735,7 @@ export function ExamInterfacePageUI() {
       });
       await autosave({ reason: "section_switch" });
     },
-    [autosave]
+    [autosave, sections, questions, currentIndex, goToQuestion]
   );
 
   const mhtSubjects = useMemo(() => {
@@ -762,8 +794,7 @@ export function ExamInterfacePageUI() {
     });
 
     // Move next
-    console.log("Index:", currentIndex);
-    console.log("Questions:", questions.length);
+
     if (isMht && isMhtPcm) {
       if (mhtCanGoNext) {
         mhtOnNext();
@@ -922,7 +953,7 @@ export function ExamInterfacePageUI() {
       <ExamSecurityLayer
         userId={user?.id || user?._id}
         testAttemptId={attempt?.id}
-        onViolation={(type) => setWarning({ show: true, type })}
+        onViolation={recordViolation}
       >
         <ExamShell variant={test?.exam?.includes("MHT") ? "mhtcet" : "jee"}>
           <div className="flex items-center justify-center p-6">
@@ -967,8 +998,11 @@ export function ExamInterfacePageUI() {
           subjectTimers={sectionTimers}
           activeSection={activeSection}
           activeSubject={activeSubject}
-          subjects={mhtSubjects}
-          sectionStatus={sectionStatus}
+          subjects={test.practiceMode && !isMhtPcm ? [] : mhtSubjects}
+          sections={test.practiceMode && !isMhtPcm ? sections : []}
+          activeSectionId={activeSectionId}
+          onSwitchSection={onSwitchSection}
+          sectionStatus={test.practiceMode && !isMhtPcm ? undefined : sectionStatus}
           onSwitchSubject={(target) => handleSectionSwitch(target)}
           totalQuestions={isMhtPcm ? (activeMhtIndexes.length || currentSubjectTotalQuestions) : questions.length}
           currentIndex={isMhtPcm ? Math.max(0, mhtCurrentPos) : currentPos}
@@ -999,7 +1033,7 @@ export function ExamInterfacePageUI() {
           showNextSection={isMhtPcm && activeSection === "pc"}
           onNextSection={onNextMhtSubject}
           nextSectionLabel="Next Section"
-          showSubmit={isSingleSubject || activeSection === "mathematics"}
+          showSubmit={isSingleSubject || (test.practiceMode && !isMhtPcm) || activeSection === "mathematics"}
           onSubmit={() => setShowSubmitConfirm(true)}
         />
       ) : (
@@ -1101,4 +1135,5 @@ export function ExamInterfacePageUI() {
 }
 
 export default ExamInterfacePageUI;
+
 

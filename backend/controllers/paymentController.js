@@ -61,29 +61,15 @@ export const createOrder = async (req, res, next) => {
       }
     };
 
-    // eslint-disable-next-line no-console
-    console.log("[Razorpay] Creating order:", {
-      ...options,
-      amount_paise: options.amount,
-      amount_inr: options.amount / 100,
-      testMode: isRazorpayTestKey()
-    });
 
     const order = await razorpayInstance.orders.create(options);
 
     if (!order?.id) {
       // eslint-disable-next-line no-console
-      console.error("[Razorpay] createOrder: missing order id", order);
+      console.error("[Razorpay] createOrder: missing order id");
       return res.status(500).json({ success: false, message: "Order creation failed" });
     }
 
-    // eslint-disable-next-line no-console
-    console.log("[Razorpay] Generated order:", {
-      id: order.id,
-      amount: order.amount,
-      currency: order.currency,
-      receipt: order.receipt
-    });
 
     res.status(201).json({
       success: true,
@@ -104,10 +90,10 @@ export const createOrder = async (req, res, next) => {
     });
   } catch (error) {
     // eslint-disable-next-line no-console
-    console.error("[Razorpay] Payment Order Creation Error:", error?.message || error, error?.error || "");
+    console.error("[Razorpay] Payment Order Creation Error:", error?.name, error?.statusCode);
     res.status(500).json({
       success: false,
-      message: error?.error?.description || error?.message || "Internal Server Error"
+      message: "Unable to create payment order"
     });
   }
 };
@@ -116,13 +102,6 @@ export const verifyPayment = async (req, res, next) => {
   try {
     const { razorpay_order_id, razorpay_payment_id, razorpay_signature, type, testId } = req.body;
 
-    // eslint-disable-next-line no-console
-    console.log("[Razorpay] verifyPayment request:", {
-      has_order_id: !!razorpay_order_id,
-      has_payment_id: !!razorpay_payment_id,
-      has_signature: !!razorpay_signature,
-      type
-    });
 
     const secret = process.env.RAZORPAY_KEY_SECRET;
     if (!secret) {
@@ -175,8 +154,6 @@ export const verifyPayment = async (req, res, next) => {
     });
     await payment.save();
 
-    // eslint-disable-next-line no-console
-    console.log("[Razorpay] verifyPayment success:", { userId: req.user.id, razorpay_payment_id, type });
 
     res.status(200).json({
       success: true,
@@ -187,7 +164,7 @@ export const verifyPayment = async (req, res, next) => {
     });
   } catch (error) {
     // eslint-disable-next-line no-console
-    console.error("[Razorpay] Payment Verification Error:", error);
+    console.error("[Razorpay] Payment Verification Error:", error?.name, error?.statusCode);
     res.status(500).json({ success: false, message: "Internal Server Error" });
   }
 };

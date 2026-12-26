@@ -1,0 +1,50 @@
+.guide {width:min(1060px,94%);margin:24px auto 48px;color:var(--ink);font-size:15px;line-height:1.55}
+.guide-banner,.guide-row,.guide h2,.guide-row span,.guide-sections div,.guide label {display:flex;align-items:center;gap:10px}
+.guide-banner,.guide footer .guide-row {justify-content:space-between;flex-wrap:wrap}
+.guide-banner {padding:24px 30px;border-radius:20px;background:repeating-radial-gradient(circle at 81% 130%,transparent 0 22px,#ffffff12 23px 24px),linear-gradient(110deg,#171e53,#5946dd);color:white}
+.guide-banner>div:first-child {min-width:0;overflow-wrap:anywhere}
+.guide-banner strong {font-size:12px;text-transform:uppercase;letter-spacing:.14em;color:#bbd8ff}
+.guide-banner h1 {font-size:clamp(26px,3vw,34px);color:white;line-height:1.25;margin:4px 0}
+.guide-banner p {color:#e0e7ff}
+.guide-banner .text-center {border-radius:14px;padding:12px;color:var(--ink)}
+.guide-grid,.guide-stack,.guide-sections {display:grid;gap:16px}
+.guide-grid {grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);margin:16px 0}
+.guide-panel {padding:22px;border:1px solid var(--line);border-radius:18px;box-shadow:var(--lift);background:var(--surface);min-width:0}
+.guide h2 {margin-bottom:16px;font-weight:700;font-size:19px;color:var(--ink)}
+.guide svg {width:17px;height:17px;flex-shrink:0}
+.guide h2 svg {background:var(--wash);color:var(--accent);width:34px;height:34px;padding:7px;border-radius:10px}
+.guide-row {flex-wrap:wrap;gap:16px}
+.guide-row span {font-weight:600;font-size:14px}
+.guide-row span svg {color:var(--accent)}
+.guide-sections {grid-template-columns:repeat(auto-fit,minmax(min(135px,100%),1fr));margin:16px 0;gap:8px}
+.guide-sections div {flex-wrap:wrap;gap:6px;background:var(--canvas);border:1px solid var(--line);padding:10px;border-radius:10px;font-size:14px;font-weight:600;overflow-wrap:anywhere}
+.guide-sections b {color:var(--accent);font-size:12px}
+.guide-sections small {width:100%;opacity:.8}
+.guide dl div {display:grid;grid-template-columns:8rem 1fr;gap:12px}
+.guide dl div+div {margin-top:12px}
+.guide dt {font-weight:650;color:var(--accent)}
+.guide-score {overflow:auto}
+.guide table {width:100%;font-size:14px;text-align:center}
+.guide th,.guide td {padding:10px 6px;border-bottom:1px solid var(--line)}
+.guide th:first-child {text-align:left}
+.guide thead {background:var(--canvas);font-size:13px}
+.guide td {font-weight:700}
+.guide td:nth-child(2) {color:#047857}
+.guide td:nth-child(3) {color:#be3745}
+.dark .guide td:nth-child(2) {color:#6ee7b7}
+.dark .guide td:nth-child(3) {color:#fda4af}
+.guide-rules h2 svg {background:#fff1cc;color:#945000}
+.guide ul {list-style:disc;padding-left:20px}
+.guide li+li {margin-top:10px}
+.guide li::marker {color:#d99017}
+.guide label {background:var(--wash);border-radius:12px;padding:14px;margin-bottom:16px;font-weight:600;cursor:pointer}
+.guide label input {width:20px;height:20px;flex-shrink:0}
+.guide .btn {gap:9px;padding:10px 18px}
+.guide .btn:disabled {opacity:.48;cursor:not-allowed}
+@media(max-width:820px){
+  .guide-grid {grid-template-columns:minmax(0,1fr)}
+  .guide-banner,.guide-panel {padding:16px}
+  .guide dl div {grid-template-columns:1fr;gap:2px}
+  .guide .btn {padding:9px 12px;font-size:14px}
+  .guide footer .guide-row {gap:5px}
+}

@@ -1,0 +1,30 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import express from "express";
+import jwt from "jsonwebtoken";
+import { once } from "node:events";
+import { User } from "../models/User.js";
+import { predictionRoutes } from "../routes/predictionRoutes.js";
+
+test("prediction routes require authentication, role and graceful failure",async t=>{
+  const app=express();
+  app.use(predictionRoutes);
+  app.use((err,req,res,next)=>res.status(401).end());
+  const server=app.listen(0,"127.0.0.1");
+  await once(server,"listening");
+  t.after(()=>server.close());
+  const url="http://127.0.0.1:"+server.address().port;
+  const request=globalThis.fetch;
+  assert.equal((await request(url+"/history")).status,401);
+  process.env.JWT_ACCESS_SECRET="disposable-test-key";
+  const token=jwt.sign({sub:"fixture"},process.env.JWT_ACCESS_SECRET);
+  const headers={Authorization:"Bearer "+token};
+  let role="student";
+  t.mock.method(User,"findById",()=>({select:()=>({lean:async()=>({_id:"fixture",role})})}));
+  assert.equal((await request(url+"/retrain",{method:"POST",headers})).status,403);
+  assert.equal((await request(url+"/metrics",{headers})).status,403);
+  t.mock.method(globalThis,"fetch",async()=>{throw Error("offline");});
+  assert.equal((await request(url+"/predict",{method:"POST",headers})).status,503);
+  role="admin";
+  assert.equal((await request(url+"/history",{headers})).status,403);
+});

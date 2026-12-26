@@ -1,0 +1,19 @@
+{
+	"version": "2.0.0",
+	"tasks": [
+		{
+			"label": "ExamEdge backend",
+			"type": "shell",
+			"command": "npm.cmd --prefix backend run dev",
+			"isBackground": true,
+			"problemMatcher": []
+		},
+		{
+			"label": "ExamEdge frontend",
+			"type": "shell",
+			"command": "npm.cmd --prefix frontend run dev",
+			"isBackground": true,
+			"problemMatcher": []
+		}
+	]
+}

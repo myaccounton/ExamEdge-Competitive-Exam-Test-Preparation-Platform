@@ -1,22 +1,25 @@
-import React from "react";
+import React, { lazy, Suspense } from "react";
+import { LoadingPanel } from "./components/ui/Identity";
 import { createBrowserRouter, Navigate } from "react-router-dom";
 import { RootLayout } from "./components/RootLayout.jsx";
-import { LoginPage } from "./pages/LoginPage.jsx";
-import { RegisterPage } from "./pages/RegisterPage.jsx";
-import { DashboardPage } from "./pages/DashboardPage.jsx";
-import { AnalyticsPage } from "./pages/AnalyticsPage.jsx";
-import { InstructionsPage } from "./pages/InstructionsPage.jsx";
-import { ExamInterfacePageUI } from "./pages/ExamInterfacePageUI.jsx";
-import { ResultsPage } from "./pages/ResultsPage.jsx";
-import { TestSelectionPage } from "./pages/TestSelectionPage.jsx";
-import { ParentDashboardPage } from "./pages/ParentDashboardPage.jsx";
-import { AdminPanelPage } from "./pages/AdminPanelPage.jsx";
-import { ProfilePage } from "./pages/ProfilePage.jsx";
+const LoginPage = lazy(() => import("./pages/LoginPage.jsx").then(module => ({ default: module.LoginPage })));
+const RegisterPage = lazy(() => import("./pages/RegisterPage.jsx").then(module => ({ default: module.RegisterPage })));
+const DashboardPage = lazy(() => import("./pages/DashboardPage.jsx").then(module => ({ default: module.DashboardPage })));
+const AnalyticsPage = lazy(() => import("./pages/AnalyticsPage.jsx").then(module => ({ default: module.AnalyticsPage })));
+const InstructionsPage = lazy(() => import("./pages/InstructionsPage.jsx").then(module => ({ default: module.InstructionsPage })));
+const ExamInterfacePageUI = lazy(() => import("./pages/ExamInterfacePageUI.jsx").then(module => ({ default: module.ExamInterfacePageUI })));
+const ResultsPage = lazy(() => import("./pages/ResultsPage.jsx").then(module => ({ default: module.ResultsPage })));
+const TestSelectionPage = lazy(() => import("./pages/TestSelectionPage.jsx").then(module => ({ default: module.TestSelectionPage })));
+const ParentDashboardPage = lazy(() => import("./pages/ParentDashboardPage.jsx").then(module => ({ default: module.ParentDashboardPage })));
+const AdminPanelPage = lazy(() => import("./pages/AdminPanelPage.jsx").then(module => ({ default: module.AdminPanelPage })));
+const ProfilePage = lazy(() => import("./pages/ProfilePage.jsx").then(module => ({ default: module.ProfilePage })));
+
+const PersonalizedPage = lazy(() => import("./pages/PersonalizedPage.jsx"));
 
 export const router = createBrowserRouter([
   {
     path: "/",
-    element: <RootLayout />,
+    element: <Suspense fallback={<LoadingPanel />}><RootLayout /></Suspense>,
     children: [
       { index: true, element: <DashboardPage /> },
       { path: "login", element: <LoginPage /> },
@@ -26,6 +29,7 @@ export const router = createBrowserRouter([
       { path: "exam/:testId", element: <ExamInterfacePageUI /> },
       { path: "result/:attemptId", element: <ResultsPage /> },
       { path: "exam/results", element: <ResultsPage /> },
+      { path: "personalized", element: <PersonalizedPage /> },
       { path: "select-test", element: <TestSelectionPage /> },
       { path: "profile", element: <ProfilePage /> },
       { path: "parent-dashboard", element: <ParentDashboardPage /> },

@@ -1,10 +1,15 @@
+import "../utils/study.css";
+import { Metric } from "../components/ui/Metric";
+import { Atom, ArrowRight, ChartColumn, Sparkles, Library, ClipboardCheck, GraduationCap } from "lucide-react";
+import { LoadingPanel } from "../components/ui/Identity";
 import React, { useEffect, useMemo, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
-import { useSelector } from "react-redux";
+import { Link, useLocation, useNavigate } from "react-router-dom";
+import { updatePaymentState } from "../store/authSlice.js";
+import { useDispatch, useSelector } from "react-redux";
 import { apiFetch } from "../services/api.js";
 import { normalizeTestsListResponse } from "../utils/testsApi.js";
 import { Card, CardBody } from "../components/ui/Card";
-import { Button } from "../components/ui/Button";
+
 import { Alert } from "../components/ui/Alert";
 import { TestCard } from "../components/dashboard/TestCard";
 import { PaymentButton } from "../components/ui/PaymentButton";
@@ -17,10 +22,20 @@ function normalizeExam(examValue) {
   return "Other";
 }
 
-export function DashboardPage() {
+export function DashboardPage({ libraryOnly = false }) {
+  const dispatch = useDispatch();
+  const { state } = useLocation();
+  const [query, setQuery] = useState("");
+  const [tests, setTests] = useState([]);
+  const [filter, setFilter] = useState(["JEE Main", "MHT-CET"].includes(state?.exam) ? state.exam : "All");
+  const exams = ["All", ...new Set(tests.map(t => normalizeExam(t.exam)))];
+  const term = query.trim().toLowerCase();
+  const visible = tests.filter(t => (filter === "All" || normalizeExam(t.exam) === filter)
+    && [t.name, t.description, t.topic, normalizeExam(t.exam)].some(value => String(value || "").toLowerCase().includes(term)));
   const nav = useNavigate();
   const { accessToken, user } = useSelector((s) => s.auth);
-  const [tests, setTests] = useState([]);
+  const [loading, setLoading] = useState(true);
+
   const [error, setError] = useState("");
   const [successPaymentMessage, setSuccessPaymentMessage] = useState("");
 
@@ -36,15 +51,22 @@ export function DashboardPage() {
       try {
         const data = await apiFetch("/api/tests", { token: accessToken });
         if (!cancelled) setTests(normalizeTestsListResponse(data));
+        const me = await apiFetch("/api/auth/me", { token: accessToken }).catch(() => null);
+        if (!cancelled && me?.user) {
+          const { isPremium, purchasedTests, testsAttempted } = me.user;
+          dispatch(updatePaymentState({ isPremium, purchasedTests, testsAttempted }));
+        }
       } catch (e) {
         if (!cancelled) setError(e.message);
+      } finally {
+        if (!cancelled) setLoading(false);
       }
     }
     load();
     return () => {
       cancelled = true;
     };
-  }, [accessToken]);
+  }, [accessToken, dispatch]);
 
   const welcomeName = useMemo(() => (user?.name ? user.name.split(" ")[0] : ""), [user?.name]);
 
@@ -53,13 +75,18 @@ export function DashboardPage() {
   }
 
   return (
-    <div className="container-centered py-8">
-      <div className="mb-6">
+    <div className="study container-centered py-6">
+      <section className="study-hero">
+        <Atom className="orbit" aria-hidden="true" strokeWidth={0.65}/>
+        <small>{libraryOnly ? "EXAMEDGE PRACTICE" : "STUDY DASHBOARD"}</small>
         <h1 className="text-3xl font-bold text-secondary-900">
-          Student Dashboard{welcomeName ? `, ${welcomeName}` : ""}
+          {libraryOnly ? "Practice library" : `Welcome back${welcomeName ? `, ${welcomeName}` : ""}`}
         </h1>
-        <p className="text-secondary-600 mt-1">Start an exam-style test. Keep it focused and exam-friendly.</p>
-      </div>
+        <div className="study-actions">
+        <Link className="btn btn-primary" to={libraryOnly ? "/" : "/select-test"}>{libraryOnly ? "Dashboard" : "Browse tests"} <ArrowRight size={16}/></Link>
+        {user?.role === "student" && <Link className="btn btn-outline" to="/personalized"><Sparkles size={16}/>Personalized practice</Link>}
+        <Link className="btn btn-outline" to="/analytics"><ChartColumn size={16}/>View analytics</Link>
+      </div>      </section>
 
       {error ? (
         <Alert variant="error" dismissible onDismiss={() => setError("")} className="mb-6">
@@ -72,6 +99,12 @@ export function DashboardPage() {
           <strong className="font-bold">Success!</strong> {successPaymentMessage}
         </Alert>
       ) : null}
+
+      {!libraryOnly && <div className="study-stats grid gap-3 mb-6 sm:grid-cols-3">
+        <Metric icon={Library} title="Tests in library" value={loading || error ? null : visible.length}/>
+        <Metric icon={ClipboardCheck} title="Tests attempted" value={testsAttempted}/>
+        <Metric icon={GraduationCap} title="Your plan" value={isPremium ? "Premium" : "Free"}/>
+      </div>}
 
       {!isPremium && (
         <div className={`mb-6 p-4 rounded-xl border ${isLockedOut ? 'bg-red-50 border-red-200' : 'bg-blue-50 border-blue-200'}`}>
@@ -95,45 +128,41 @@ export function DashboardPage() {
         </div>
       )}
 
-      <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
-        <Link to="/select-test">
-          <Button variant="primary">Choose Test</Button>
-        </Link>
-        <Link to="/analytics">
-          <Button variant="outline">View Analytics</Button>
-        </Link>
+      <div className="study-tools">
+        <h2 className="text-xl">Mock tests <span>{visible.length}</span></h2>
+        <input type="search" aria-label="Search tests" placeholder="Search tests by name or topic"
+          className="study-search" value={query} onChange={e => setQuery(e.target.value)}/>
+        {exams.length > 2 && <div role="group" aria-label="Filter mock tests">
+          {exams.map(exam => <button key={exam} aria-pressed={filter === exam}
+            onClick={() => setFilter(exam)}>{exam}</button>)}
+        </div>}
       </div>
-
-      {tests.length ? (
+      {visible.length > 0 && <p className="text-sm mb-4">Review the instructions first. The timer starts when you confirm Start Test.</p>}
+      {loading ? <LoadingPanel/> : error ? null : tests.length ? (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {tests.map((t) => (
+          {visible.map((t) => (
             <TestCard
-              key={t._id}
-              testId={t._id}
+              key={t._id ?? t.id}
+              testId={t._id ?? t.id}
               title={t.name || "Untitled Test"}
               examType={normalizeExam(t.exam)}
               duration={Math.round(Number(t.durationMs || 0) / 60000)}
               totalQuestions={t.totalQuestions || 0}
-              difficulty={t.difficulty || "Easy"}
+              difficulty={t.difficulty || "Not specified"}
               description={t.description || ""}
               status={t.status || "available"}
-              onClick={() => {
-                window.alert("You have to click 'Choose Test' to select the test.");
-              }}
-              onStart={() => {
-                window.alert("You have to click 'Choose Test' to select the test.");
-              }}
+              locked={isLockedOut && !(user?.purchasedTests || []).some(id => String(id) === String(t._id ?? t.id))}
+              onStart={() => nav(`/instructions/${t._id ?? t.id}?mode=mock`)}
             />
           ))}
         </div>
       ) : (
         <Card>
           <CardBody className="py-10 text-center">
-            <p className="text-secondary-600">No tests available yet.</p>
+            <p className="text-secondary-600">{tests.length ? "No matching tests. Try another name or filter." : "No tests available yet."}</p>
           </CardBody>
         </Card>
       )}
     </div>
   );
 }
-

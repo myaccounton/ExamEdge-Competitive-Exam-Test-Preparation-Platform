@@ -1,3 +1,4 @@
+import { loadCheckout } from "../../utils/loadCheckout";
 import React, { useState } from "react";
 import toast from "react-hot-toast";
 import { Button } from "./Button";
@@ -23,14 +24,12 @@ export function PaymentButton({ type = "full", testId = null, onPaymentSuccess, 
       setLoading(true);
       setError("");
 
+      await loadCheckout();
       const orderData = await apiFetch("/api/payment/create-order", {
         method: "POST",
         token: accessToken,
         body: { type, testId }
       });
-
-      // eslint-disable-next-line no-console
-      console.log("[Razorpay] Order response:", orderData);
 
       if (!orderData?.success || !orderData?.order?.id) {
         throw new Error(orderData?.message || "Failed to create order or missing order_id");
@@ -62,13 +61,9 @@ export function PaymentButton({ type = "full", testId = null, onPaymentSuccess, 
         description,
         user,
         onDismiss: () => {
-          // eslint-disable-next-line no-console
-          console.log("[Razorpay] Checkout closed");
           toast("Checkout closed", { icon: "ℹ️" });
         },
         handler: async function (response) {
-          // eslint-disable-next-line no-console
-          console.log("[Razorpay] Payment success:", response);
           try {
             const verifyData = await apiFetch("/api/payment/verify-payment", {
               method: "POST",
@@ -99,19 +94,11 @@ export function PaymentButton({ type = "full", testId = null, onPaymentSuccess, 
               setError(msg);
             }
           } catch (err) {
-            // eslint-disable-next-line no-console
-            console.error("[Razorpay] Verification error:", err);
             const msg = err.message || "Payment verification failed";
             toast.error(msg);
             setError(msg);
           }
         }
-      });
-
-      // eslint-disable-next-line no-console
-      console.log("[Razorpay] Checkout options:", {
-        ...options,
-        key: options.key ? `${String(options.key).slice(0, 10)}…` : ""
       });
 
       const rzp = new window.Razorpay(options);
@@ -123,8 +110,6 @@ export function PaymentButton({ type = "full", testId = null, onPaymentSuccess, 
       });
       rzp.open();
     } catch (err) {
-      // eslint-disable-next-line no-console
-      console.error("[Razorpay] handlePayment error:", err);
       const msg = err.message || "Error initiating payment";
       toast.error(msg);
       setError(msg);

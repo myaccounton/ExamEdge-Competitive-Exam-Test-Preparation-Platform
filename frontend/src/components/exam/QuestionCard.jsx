@@ -1,6 +1,33 @@
+import "katex/dist/katex.min.css";
 import React from "react";
 import { BlockMath, InlineMath } from "react-katex";
 import { OptionButton } from "./OptionButton.jsx";
+
+const RenderStatement = React.memo(function RenderStatement({ q }) {
+  const blocks = q?.statement?.length
+    ? q.statement
+    : [{ kind: q?.latex ? "LATEX" : "TEXT", value: q?.text || "" }];
+
+  return (
+    <div className="space-y-2">
+      {blocks.map((b, i) => {
+        if (b.kind === "LATEX") return <BlockMath key={i}>{b.value}</BlockMath>;
+        return (
+          <div key={i} className="whitespace-pre-wrap leading-relaxed">
+            {b.value}
+          </div>
+        );
+      })}
+    </div>
+  );
+});
+
+const AnswerLabel = React.memo(function AnswerLabel({ option, latex }) {
+  return <>
+    <span className="answer-key font-semibold">{option.key}.</span>{" "}
+    {latex ? <InlineMath>{option.text}</InlineMath> : option.text}
+  </>;
+});
 
 /**
  * Question Card component for displaying exam questions
@@ -22,25 +49,6 @@ export function QuestionCard({
   footer,
 }) {
   const dynamicMode = !!question;
-
-  const RenderStatement = ({ q }) => {
-    const blocks = q?.statement?.length
-      ? q.statement
-      : [{ kind: q?.latex ? "LATEX" : "TEXT", value: q?.text || "" }];
-
-    return (
-      <div className="space-y-2">
-        {blocks.map((b, i) => {
-          if (b.kind === "LATEX") return <BlockMath key={i}>{b.value}</BlockMath>;
-          return (
-            <div key={i} className="whitespace-pre-wrap leading-relaxed">
-              {b.value}
-            </div>
-          );
-        })}
-      </div>
-    );
-  };
 
   if (dynamicMode) {
     const a = answer || {};
@@ -67,12 +75,7 @@ export function QuestionCard({
             {isMCQ && (
               <div className="mhtcet-options-area">
                 {(q.options || []).map((opt) => {
-                  const label = (
-                    <>
-                      <span className="font-semibold">{opt.key}.</span>{" "}
-                      {q.latex ? <InlineMath>{opt.text}</InlineMath> : opt.text}
-                    </>
-                  );
+                  const label = <AnswerLabel option={opt} latex={q.latex} />;
 
                   return (
                     <OptionButton
@@ -93,7 +96,7 @@ export function QuestionCard({
             {isNumerical && (
               <div className="mt-5">
                 <div className="text-xs text-secondary-500 mb-1">Numerical Answer</div>
-                <input
+                <input aria-label="Numerical answer"
                   type="text"
                   className="mt-1 w-full"
                   inputMode="decimal"
@@ -128,10 +131,7 @@ export function QuestionCard({
               </div>
               {(q?.chapter || q?.topic || q?.type) && (
                 <div className="mt-1 text-xs text-secondary-600">
-                  {q.chapter ? q.chapter : null}
-                  {q.chapter && q.topic ? " • " : null}
-                  {q.topic ? q.topic : null}
-                  {q.type ? ` • ${q.type}` : null}
+                  {[...new Set([q.chapter, q.topic, q.type].filter(Boolean))].join(" • ")}
                 </div>
               )}
             </div>
@@ -150,12 +150,7 @@ export function QuestionCard({
           {isMCQ && (
             <div className="options-container">
               {(q.options || []).map((opt) => {
-                const label = (
-                  <>
-                    <span className="font-semibold">{opt.key}.</span>{" "}
-                    {q.latex ? <InlineMath>{opt.text}</InlineMath> : opt.text}
-                  </>
-                );
+                const label = <AnswerLabel option={opt} latex={q.latex} />;
 
                 return (
                   <OptionButton
@@ -175,7 +170,7 @@ export function QuestionCard({
           {isNumerical && (
             <div className="mt-4">
               <div className="text-xs text-secondary-500 mb-1">Numerical Answer</div>
-              <input
+              <input aria-label="Numerical answer"
                 type="text"
                 className="mt-1 w-full"
                 inputMode="decimal"

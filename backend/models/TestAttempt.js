@@ -72,6 +72,8 @@ const TestAttemptSchema = new Schema(
     sessionId: { type: String, required: true, index: true },
     deviceId: { type: String, default: "", index: true },
     testId: { type: Schema.Types.ObjectId, ref: "Test", index: true },
+    // Server-only snapshot keeps personalized sessions stable across admin edits.
+    practice: { type: Schema.Types.Mixed, immutable: true },
     status: { type: String, required: true, enum: ["in_progress", "submitted", "expired", "timeout", "abandoned"], index: true },
     startedAt: { type: Date, required: true, index: true },
     endsAt: { type: Date, required: true, index: true },

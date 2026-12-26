@@ -95,13 +95,7 @@ export function buildRazorpayCheckoutOptions({
 }
 
 export function logRazorpayFailure(context, response) {
-  // eslint-disable-next-line no-console
-  console.error(`[Razorpay] payment.failed (${context}):`, response);
-  const err = response?.error;
-  if (err) {
-    // eslint-disable-next-line no-console
-    console.error("[Razorpay] error object:", err);
-  }
+  console.error("Checkout failed", context, response?.error?.code || "UNKNOWN");
 }
 
 export function razorpayFailureMessage(response) {

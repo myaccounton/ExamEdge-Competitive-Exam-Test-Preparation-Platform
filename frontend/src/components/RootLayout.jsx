@@ -1,4 +1,4 @@
-import React, { useEffect } from "react";
+import React, { useEffect, useState } from "react";
 import { Link, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useDispatch, useSelector } from "react-redux";
 import { apiFetch } from "../services/api.js";
@@ -11,24 +11,29 @@ export function RootLayout() {
   const location = useLocation();
   const { user, accessToken } = useSelector((s) => s.auth);
 
+  const [retry, setRetry] = useState(0);
+  const [unavailable, setUnavailable] = useState(false);
   const isGuestHome = location.pathname === "/" && !accessToken;
 
   useEffect(() => {
-    let cancelled = false;
+    const controller = new AbortController();
+    setUnavailable(false);
     async function loadMe() {
       if (!accessToken) return;
       try {
-        const data = await apiFetch("/auth/me", { token: accessToken });
-        if (!cancelled) dispatch(setSession({ user: data.user }));
-      } catch {
-        if (!cancelled) dispatch(clearSession());
+        const data = await apiFetch("/auth/me", { token: accessToken, signal: controller.signal });
+        if (!controller.signal.aborted) dispatch(setSession({ user: data.user }));
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        if (error.status === 401 || error.code === "BANNED") dispatch(clearSession());
+        else setUnavailable(true);
       }
     }
     loadMe();
     return () => {
-      cancelled = true;
+      controller.abort();
     };
-  }, [accessToken, dispatch]);
+  }, [accessToken, dispatch, retry]);
 
   const isMinimalRoute =
     location.pathname.startsWith("/exam/") || location.pathname === "/login" || location.pathname === "/register";
@@ -46,6 +51,7 @@ export function RootLayout() {
   }
 
   const links = [
+    { href: "/", label: "Dashboard", active: location.pathname === "/" },
     { href: "/analytics", label: "Analytics", active: location.pathname.startsWith("/analytics") },
   ];
 
@@ -58,7 +64,7 @@ export function RootLayout() {
 
     links.push({
       href: "/select-test",
-      label: "Select Test",
+      label: "Practice",
       active: location.pathname.startsWith("/select-test"),
     });
 
@@ -91,7 +97,10 @@ export function RootLayout() {
         links={links}
       />
 
-      <main className="container-centered py-6">
+      {unavailable && accessToken && <div role="alert" className="container-centered py-3">
+        Could not load your profile. <button className="btn btn-outline" onClick={() => setRetry(n => n + 1)}>Retry</button>
+      </div>}
+      <main className={location.pathname === "/admin" ? "" : "container-centered py-6"}>
         <Outlet />
       </main>
 

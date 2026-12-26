@@ -4,6 +4,8 @@
   "version": "1.0.0",
   "description": "ExamEdge — Competitive Exam Test Preparation Platform (MERN + AI microservice)",
   "scripts": {
+    "test:practice": "node --test backend/integration/practice.mongo.test.js",
+    "test": "node --test backend/tests/*.test.js frontend/tests/*.test.js",
     "dev": "echo \"Run separately: cd backend && npm run dev; cd frontend && npm run dev\"",
     "build": "echo \"Run separately: cd backend && npm run start; cd frontend && npm run build\"",
     "start": "echo \"Run separately: cd backend && npm run start\"",

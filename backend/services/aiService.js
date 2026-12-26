@@ -71,7 +71,7 @@ Keep response concise and student-friendly. Return ONLY valid JSON, wrapped in \
     try {
       const response = await ai.chat.completions.create({
         messages: [{ role: "user", content: prompt }],
-        model: "llama-3.3-70b-versatile",
+        model: "openai/gpt-oss-20b",
         temperature: 0.5,
         response_format: { type: "json_object" }
       });

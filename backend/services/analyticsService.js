@@ -1,3 +1,4 @@
+import { Test } from "../models/Test.js";
 import mongoose from "mongoose";
 import { TestAttempt } from "../models/TestAttempt.js";
 import { Question } from "../models/Question.js";
@@ -137,9 +138,9 @@ function buildAiSummary({ subjectAccuracy, weakTopics, strengthSubjects, improvi
 
 /**
  * @param {string} studentId
- * @param {{ attemptsLimit?: number }} opts
+ * @param {{ attemptsLimit?: number, fullMocksOnly?: boolean }} opts
  */
-export async function buildStudentAnalytics(studentId, { attemptsLimit = 30 } = {}) {
+export async function buildStudentAnalytics(studentId, { attemptsLimit = 30, fullMocksOnly = false } = {}) {
   if (!mongoose.isValidObjectId(studentId)) throw badRequest("Invalid student id", "INVALID_ID");
   const sId = new mongoose.Types.ObjectId(studentId);
 
@@ -148,27 +149,46 @@ export async function buildStudentAnalytics(studentId, { attemptsLimit = 30 } = 
     status: { $in: ["submitted", "timeout", "expired"] }
   })
     .select(
-      "exam status startedAt endsAt submittedAt finalizedAt updatedAt score accuracy breakdown answers questionIds responses correctCount totalMarks timeUsed subjectStats sectionStats"
+      "exam practice.mode testId status startedAt submittedAt finalizedAt updatedAt score accuracy breakdown answers questionIds responses correctCount wrongCount totalMarks timeUsed"
     )
-    .sort({ startedAt: 1 })
+    .sort({ startedAt: -1 })
     .limit(attemptsLimit)
     .lean();
 
-  // eslint-disable-next-line no-console
-  console.log("Attempts found for analytics:", attempts.length);
+  // Limit the newest attempts first, then chart the selected window chronologically.
+  attempts.reverse();
 
+  if (!fullMocksOnly) return summarize(studentId, attempts);
+  const templates = await Test.find({ _id: { $in: attempts.map(a => a.testId).filter(Boolean) } })
+    .select("name durationMs sections.subjects").lean();
+  const byId = new Map(templates.map(t => [String(t._id), t]));
+  const full = [], practice = [];
+  for (const attempt of attempts) {
+    const test = byId.get(String(attempt.testId));
+    const subjects = new Set(test?.sections?.flatMap(s => s.subjects || []).map(s => s.trim().toLowerCase()));
+    const third = /PCB/i.test(attempt.exam) ? subjects.has("biology") :
+      subjects.has("mathematics") || subjects.has("math");
+    const eligible = !attempt.practice && test?.durationMs >= 10800000 &&
+      !/filtered|practice/i.test(test.name) && subjects.has("physics") && subjects.has("chemistry") && third;
+    (eligible ? full : practice).push(attempt);
+  }
+  const [summary, drills] = await Promise.all([summarize(studentId, full), summarize(studentId, practice)]);
+  return { ...summary, practiceSubjects: drills.subjectAccuracy, practiceCount: practice.length };
+}
+
+async function summarize(studentId, attempts) {
   if (!attempts.length) {
     return emptyAnalyticsPayload(studentId);
   }
 
   const scorePercents = attempts.map(scorePercent);
-  const chronological = attempts;
 
-  const scoreTrend = chronological.map((a) => {
+
+  const scoreTrend = attempts.map((a, index) => {
     const when = attemptCompletedAt(a);
     return {
       date: toDateKey(when),
-      score: Math.round(scorePercent(a) * 10) / 10,
+      score: Math.round(scorePercents[index] * 10) / 10,
       rawScore: Number(a.score || 0),
       totalMarks: Number(a.totalMarks || 0)
     };
@@ -181,26 +201,31 @@ export async function buildStudentAnalytics(studentId, { attemptsLimit = 30 } = 
   let totalTimeOnAnsweredMs = 0;
   const subjectAttemptedOnly = new Map();
 
-  const allQids = [];
-  for (const a of attempts) {
-    for (const qid of a.questionIds || []) allQids.push(qid);
-  }
-  const uniqueQids = [...new Set(allQids.map((id) => id.toString()))].map((id) => new mongoose.Types.ObjectId(id));
-
-  const qDocs = await Question.find({ _id: { $in: uniqueQids } })
+  // A submitted response supersedes the draft answer. Only load metadata
+  // for assigned questions that can contribute to an accuracy bucket.
+  const ids = new Set();
+  const records = attempts.map(a => {
+    const useResponses = !!a.responses?.length;
+    const rows = useResponses ? a.responses : a.answers || [];
+    const byId = new Map(rows.filter(row => row?.questionId).map(row => [String(row.questionId), row]));
+    const assigned = (a.questionIds || []).map(String).filter(id => byId.has(id));
+    for (const id of assigned) {
+      const row = byId.get(id);
+      const value = useResponses ? row.selectedOption : row.numericalValue ?? row.selectedOptionKey;
+      if (value != null && value !== "") ids.add(id);
+    }
+    return { useResponses, byId, assigned };
+  });
+  const qDocs = ids.size ? await Question.find({ _id: { $in: [...ids] } })
     .select("_id exam subject chapter topic type correctOptionKey numericalAnswer")
-    .lean();
+    .lean() : [];
   const qById = new Map(qDocs.map((q) => [q._id.toString(), q]));
 
   let filledFromQuestions = false;
 
-  for (const a of attempts) {
-    const respByQ = new Map((a.responses || []).map((r) => [r.questionId.toString(), r]));
-    const ansByQ = new Map((a.answers || []).map((x) => [x.questionId.toString(), x]));
-    const useResponses = (a.responses || []).length > 0;
-
-    for (const qid of a.questionIds || []) {
-      const q = qById.get(qid.toString());
+  for (const { useResponses, byId, assigned } of records) {
+    for (const qid of assigned) {
+      const q = qById.get(qid);
       if (!q) continue;
 
       let attempted = false;
@@ -208,16 +233,16 @@ export async function buildStudentAnalytics(studentId, { attemptsLimit = 30 } = 
       let timeMs = 0;
 
       if (useResponses) {
-        const r = respByQ.get(qid.toString());
+        const r = byId.get(qid);
         attempted = isAnswerAttempted(r, q.type);
         if (!attempted) continue;
         correct = !!r?.isCorrect;
         timeMs = Math.max(0, Number(r?.timeTaken || 0));
       } else {
-        const ans = ansByQ.get(qid.toString());
+        const ans = byId.get(qid);
         attempted =
           !!ans &&
-          ((q.type === "MCQ" && typeof ans.selectedOptionKey === "string") ||
+          ((q.type === "MCQ" && typeof ans.selectedOptionKey === "string" && ans.selectedOptionKey.length > 0) ||
             (q.type === "NUMERICAL" && typeof ans.numericalValue === "number"));
         if (!attempted) continue;
         correct =

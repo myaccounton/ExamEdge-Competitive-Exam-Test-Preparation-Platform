@@ -1,0 +1,19 @@
+.forecast {padding:clamp(16px,3vw,26px);margin-bottom:24px;background:var(--surface);color:var(--ink)}
+.forecast h2,.forecast-title {display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+.forecast h2 {font-size:21px;font-weight:700}
+.forecast h2 svg,.forecast button,.forecast summary {color:var(--accent)}
+.forecast-body {border-top:1px solid var(--line);margin-top:16px;padding-top:16px}
+.forecast-title {justify-content:space-between}
+.forecast h3 {font-size:17px;font-weight:650}
+.forecast dl,.forecast-subjects {display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(145px,100%),1fr));margin:14px 0}
+.forecast dl div {background:var(--canvas);padding:14px;border-radius:13px}
+.forecast dl div:last-child {background:var(--wash);color:var(--accent)}
+.forecast dd {font-size:21px;font-weight:700}
+.forecast dt,.forecast small {font-weight:500;font-size:13px}
+.forecast p,.forecast label,.forecast details,.forecast table {font-size:14px;margin-top:10px;line-height:1.6}
+.forecast h4,.forecast caption {font-weight:650;margin-top:18px;text-align:left}
+.forecast label {text-transform:capitalize}
+.forecast progress {display:block;width:100%;height:9px;accent-color:#6254e7}
+.forecast table {width:100%;text-align:left}
+.forecast td,.forecast th {padding:8px;border-bottom:1px solid var(--line)}
+.forecast summary {cursor:pointer}

@@ -3,3 +3,8 @@ backend/.env
 .env
 dist
 .cursor
+ml/.venv/
+ml/artifacts/
+ml/__pycache__/
+ml/.service-key
+ml/*.log

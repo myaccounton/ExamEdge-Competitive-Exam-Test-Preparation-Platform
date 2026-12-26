@@ -1,3 +1,4 @@
+import "katex/dist/katex.min.css";
 import React from "react";
 import { BlockMath, InlineMath } from "react-katex";
 

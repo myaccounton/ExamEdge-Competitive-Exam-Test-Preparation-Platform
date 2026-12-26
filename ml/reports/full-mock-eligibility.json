@@ -1,0 +1,22 @@
+{
+  "version": "20261226T102104808990Z",
+  "source": "real",
+  "included": 13,
+  "excluded": 3,
+  "patterns": {
+    "MHT-150-150-10800-PCM-103de320c37f5384a51e17308b20e90f": {
+      "samples": 3,
+      "students": 1,
+      "enabled": false,
+      "status": "insufficient chronological data",
+      "attempts": 7
+    },
+    "JEE-264-66-10800-PCM-8c905878cdf55cf8beacf9d9e84df2ed": {
+      "samples": 2,
+      "students": 1,
+      "enabled": false,
+      "status": "insufficient chronological data",
+      "attempts": 6
+    }
+  }
+}

@@ -1,3 +1,4 @@
+import { AuthHeader } from "../components/ui/Identity";
 import React, { useState } from "react";
 import { useDispatch } from "react-redux";
 import { Link, useNavigate } from "react-router-dom";
@@ -57,11 +58,12 @@ export function LoginPage() {
   }
 
   return (
-    <div className="min-h-screen bg-[#FAFBFC] flex items-center justify-center px-4 py-10">
+    <div className="auth-view min-h-screen flex flex-col items-center justify-center px-4 py-10">
+      <AuthHeader/>
       <Card className="w-full max-w-md">
         <CardBody className="p-6">
           <div className="text-center mb-6">
-            <h1 className="text-3xl font-bold text-primary-700 mb-2">ExamEdge</h1>
+            <h1 className="text-3xl font-bold text-primary-700 mb-2">Welcome back</h1>
             <p className="text-secondary-600">Sign in to start tests and view analytics.</p>
           </div>
 
@@ -100,6 +102,7 @@ export function LoginPage() {
               {busy ? "Signing in..." : "Sign in"}
             </Button>
 
+            {import.meta.env.DEV && <>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               <Button type="button" variant="outline" disabled={busy} className="w-full" onClick={onDemoStudent}>
                 Student demo
@@ -109,10 +112,9 @@ export function LoginPage() {
               </Button>
             </div>
             <p className="text-center text-xs text-secondary-500">
-              One-tap sign-in uses seeded accounts. Run{" "}
-              <code className="rounded bg-secondary-100 px-1 py-0.5 text-secondary-800">npm run seed:demo</code> in{" "}
-              <code className="rounded bg-secondary-100 px-1 py-0.5 text-secondary-800">backend</code> if login fails.
+              Explore ExamEdge with a demo account.
             </p>
+            </>}
 
             <div className="text-center text-sm text-secondary-600 pt-2">
               New here?{" "}

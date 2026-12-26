@@ -1,99 +1,105 @@
 function resolveApiBase() {
-  const raw = String(import.meta.env.VITE_API_URL || import.meta.env.VITE_API_BASE_URL || "").trim();
+  const raw = String(import.meta.env?.VITE_API_URL || import.meta.env?.VITE_API_BASE_URL || "").trim();
   if (raw && raw !== "undefined") {
     let base = raw.replace(/\/$/, "");
     if (/\/api$/i.test(base)) base = base.replace(/\/api$/i, "");
     return base;
   }
-  if (import.meta.env.DEV) return "";
+  if (import.meta.env?.DEV) return "";
   return "http://localhost:4000";
 }
 
 const API_URL = resolveApiBase();
 
-let refreshInFlight = null;
+const refreshRequests = new Map();
+// A request started before a successful rotation can receive its 401 later.
+// Share the rotation result with those callers, not with another login.
+let generation = {};
 
-async function doFetch(path, { method = "GET", token = "", body } = {}) {
+async function doFetch(path, { method = "GET", token = "", body, signal } = {}) {
   const isFormData = typeof FormData !== "undefined" && body instanceof FormData;
   return fetch(`${API_URL}${path}`, {
     method,
+    signal,
     headers: {
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...(!isFormData ? { "Content-Type": "application/json" } : {})
+      ...(body != null && !isFormData ? { "Content-Type": "application/json" } : {})
     },
     credentials: "include",
     body: isFormData ? body : body !== undefined && body !== null ? JSON.stringify(body) : undefined
   });
 }
 
+function requestError(message, status, code) {
+  return Object.assign(new Error(message), { status, code });
+}
+
 async function readJsonSafe(res) {
-  return res.json().catch(() => ({}));
-}
-
-async function refreshAccessToken() {
-  if (refreshInFlight) return refreshInFlight;
-
-  refreshInFlight = (async () => {
-    const refreshToken = localStorage.getItem("examedge_refresh") || "";
-    if (!refreshToken) throw new Error("Session expired. Please login again.");
-
-    const res = await doFetch("/auth/refresh", {
-      method: "POST",
-      body: { refreshToken }
-    });
-    const data = await readJsonSafe(res);
-    if (!res.ok || data?.ok === false || !data?.accessToken) {
-      throw new Error(data?.message || "Session expired. Please login again.");
-    }
-
-    localStorage.setItem("examedge_access", data.accessToken);
-    if (data.refreshToken) localStorage.setItem("examedge_refresh", data.refreshToken);
-    return data.accessToken;
-  })();
-
+  if (res.status === 204 || res.status === 205) return {};
   try {
-    return await refreshInFlight;
-  } finally {
-    refreshInFlight = null;
+    return await res.json();
+  } catch (error) {
+    if (error.name !== "SyntaxError") throw error;
+    if (!res.ok) return { ok: false, message: "Request failed (" + res.status + ")" };
+    throw requestError("Expected a JSON response", res.status, "INVALID_RESPONSE");
   }
 }
 
-export async function apiFetch(path, { method = "GET", token = "", body, allowOkFalse = false } = {}) {
-  // Prefer latest token from localStorage, so refreshed tokens are reused.
-  const initialToken = localStorage.getItem("examedge_access") || token || "";
-  let res = await doFetch(path, { method, token: initialToken, body });
-  let data = await readJsonSafe(res);
+function expired() {
+  return requestError("Session expired. Please login again.", 401, "SESSION_EXPIRED");
+}
 
-  // Auto-refresh once for authenticated requests when access token is expired/invalid.
+async function rotateSession(refreshToken) {
+  const res = await doFetch("/auth/refresh", { method: "POST", body: { refreshToken } });
+  const data = await readJsonSafe(res);
+  // Logout or an account switch must win over a delayed response.
+  if (localStorage.getItem("examedge_refresh") !== refreshToken) throw expired();
+  if (res.status === 401 || res.status === 403) {
+    localStorage.removeItem("examedge_access");
+    localStorage.removeItem("examedge_refresh");
+    throw expired();
+  }
+  if (!res.ok || data?.ok === false || !data?.accessToken) {
+    throw requestError(data?.message || "Unable to refresh session", res.status, "REFRESH_FAILED");
+  }
+  generation.next = { previous: refreshToken, access: data.accessToken };
+  generation = {};
+  localStorage.setItem("examedge_access", data.accessToken);
+  if (data.refreshToken) localStorage.setItem("examedge_refresh", data.refreshToken);
+  return data.accessToken;
+}
+
+function refreshAccessToken(refreshToken) {
+  if (!refreshRequests.has(refreshToken)) {
+    // One caller cancelling must not cancel another caller's refresh.
+    const pending = rotateSession(refreshToken).finally(() => refreshRequests.delete(refreshToken));
+    refreshRequests.set(refreshToken, pending);
+  }
+  return refreshRequests.get(refreshToken);
+}
+
+export async function apiFetch(path, { method = "GET", token = "", body, allowOkFalse = false, signal } = {}) {
+  const publicAuth = /^\/(?:api\/)?auth\/(login|register|refresh|logout)(?:[/?]|$)/.test(path);
+  const initialToken = publicAuth ? "" : localStorage.getItem("examedge_access") || token || "";
+  const refreshToken = localStorage.getItem("examedge_refresh");
+  const started = generation;
+  const send = access => doFetch(path, { method, token: access, body, signal });
+  let res = await send(initialToken);
   if (res.status === 401 && initialToken) {
-    try {
-      const refreshedToken = await refreshAccessToken();
-      res = await doFetch(path, { method, token: refreshedToken, body });
-      data = await readJsonSafe(res);
-    } catch {
-      localStorage.removeItem("examedge_access");
-      localStorage.removeItem("examedge_refresh");
-      const authErr = new Error("Session expired. Please login again.");
-      authErr.status = 401;
-      authErr.code = "SESSION_EXPIRED";
-      throw authErr;
+    signal?.throwIfAborted();
+    const rotated = started.next?.previous === refreshToken ? started.next.access : null;
+    if (!refreshToken || (!rotated && localStorage.getItem("examedge_refresh") !== refreshToken)) {
+      throw expired();
     }
+    const refreshed = rotated || await refreshAccessToken(refreshToken);
+    signal?.throwIfAborted();
+    if (localStorage.getItem("examedge_access") !== refreshed) throw expired();
+    res = await send(refreshed);
   }
+  const data = await readJsonSafe(res);
 
-  if (!res.ok) {
-    if (allowOkFalse && data) {
-      return data;
-    }
-    const err = new Error(data?.message || `Request failed (${res.status})`);
-    err.status = res.status;
-    err.code = data?.code || "REQUEST_FAILED";
-    throw err;
-  }
-  if (data?.ok === false && !allowOkFalse) {
-    const err = new Error(data?.message || `Request failed (${res.status})`);
-    err.status = res.status;
-    err.code = data?.code || "REQUEST_FAILED";
-    throw err;
+  if ((!res.ok || data?.ok === false) && !allowOkFalse) {
+    throw requestError(data?.message || "Request failed (" + res.status + ")", res.status, data?.code || "REQUEST_FAILED");
   }
   return data;
 }

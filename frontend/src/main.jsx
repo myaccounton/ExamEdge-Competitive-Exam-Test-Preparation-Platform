@@ -3,8 +3,8 @@ import ReactDOM from "react-dom/client";
 import { Toaster } from "react-hot-toast";
 import { Provider } from "react-redux";
 import { RouterProvider } from "react-router-dom";
-import "katex/dist/katex.min.css";
 import "./utils/styles.css";
+import "./utils/theme.css";
 import { store } from "./store/store.js";
 import { router } from "./App.jsx";
 

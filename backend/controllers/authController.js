@@ -135,7 +135,12 @@ export async function login(req, res, next) {
 export async function refresh(req, res, next) {
   try {
     const body = z.object({ refreshToken: z.string().min(1) }).parse(req.body);
-    const payload = verifyRefreshToken(body.refreshToken);
+    let payload;
+    try {
+      payload = verifyRefreshToken(body.refreshToken);
+    } catch {
+      throw unauthorized("Invalid refresh token");
+    }
 
     const user = await User.findById(payload.sub).select("email name role banned refreshTokens");
     if (!user) throw unauthorized("Invalid refresh token");
@@ -159,8 +164,8 @@ export async function refresh(req, res, next) {
 
     const accessToken = signAccessToken({ sub: user._id.toString(), role: user.role });
     res.json({ ok: true, accessToken, refreshToken: newRefreshToken });
-  } catch {
-    next(unauthorized("Invalid refresh token"));
+  } catch (error) {
+    next(error);
   }
 }
 

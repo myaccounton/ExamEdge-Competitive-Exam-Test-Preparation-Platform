@@ -61,13 +61,13 @@ export function Directory({data,f,update,open,manage,token}){
   }
   const filter=(key,label,options)=><Select label={label} value={f[key]} options={options} change={value=>update({[key]:value})}/>;
   return <>
-    <div className="ad-line"><div><h1>Students</h1><p>Student accounts only · Active means a completed test in the last 7 days.</p></div>
-      <button className="ad-create" disabled={exporting||!data?.total} onClick={download}><Download/>{exporting?"Exporting…":"Export CSV"}</button></div>
+    <div className="ee-admin-line"><div><h1>Students</h1><p>Student accounts only · Active means a completed test in the last 7 days.</p></div>
+      <button className="ee-admin-create" disabled={exporting||!data?.total} onClick={download}><Download/>{exporting?"Exporting…":"Export CSV"}</button></div>
     {error&&<p role="alert">{error}</p>}
     <div className="sm-stats">{metrics.map(([label,key,Icon,filter])=>
-      <button className="ad-box" key={key} aria-pressed={["plan","recent","status"].every(k=>f[k]===(filter[k]||""))}
+      <button className="ee-admin-box" key={key} aria-pressed={["plan","recent","status"].every(k=>f[k]===(filter[k]||""))}
         onClick={()=>{setQ("");update({...defaults,...filter})}}><Icon/><strong>{data?.totals[key]??"—"}</strong>{label}</button>)}</div>
-    <section className="ad-box">
+    <section className="ee-admin-box">
       <div className="sm-controls">
         <label className="sm-search"><Search/><input aria-label="Search students" type="search" placeholder="Name or email" maxLength={100} value={q} onChange={e=>setQ(e.target.value)}/></label>
         {filter("plan","Plan",{"":"All plans",premium:"Premium",free:"Free"})}
@@ -105,8 +105,8 @@ function Manage({s,close,token,saved,open}){
       saved(labels[action]+" · Saved");
     }catch(e){setError(e.message);setBusy(false)}
   }
-  return <dialog className="ad-dialog" ref={ref} onCancel={e=>busy?e.preventDefault():close()} aria-label="Manage student">
-    <div className="ad-line"><h2>{labels[action]||"Manage student"}</h2><button aria-label="Close" disabled={busy} onClick={close}>✕</button></div>
+  return <dialog className="ee-admin-dialog" ref={ref} onCancel={e=>busy?e.preventDefault():close()} aria-label="Manage student">
+    <div className="ee-admin-line"><h2>{labels[action]||"Manage student"}</h2><button aria-label="Close" disabled={busy} onClick={close}>✕</button></div>
     <Identity s={s}/>
     {!action?<div className="sm-menu">
       <button onClick={()=>{close();open(s._id)}}>View profile</button>
@@ -123,7 +123,7 @@ function Manage({s,close,token,saved,open}){
       <p>{{block:"This will stop access and invalidate refresh sessions, including during a test.",unblock:"The student will be able to sign in again.",grant:"This enables premium access without a payment.",revoke:"Only the manual grant will be removed. Purchases are preserved."}[action]}</p>
       <label>Reason for change<textarea name="reason" required minLength={3} maxLength={300}/></label>
       {error&&<p role="alert">{error}</p>}
-      <button className="ad-create" disabled={busy}>{busy?"Saving…":"Confirm · "+labels[action]}</button>
+      <button className="ee-admin-create" disabled={busy}>{busy?"Saving…":"Confirm · "+labels[action]}</button>
       <button type="button" disabled={busy} onClick={close}>Cancel</button>
     </form>}
   </dialog>;
@@ -137,14 +137,14 @@ function Performance({attempts,subjects,chapters}){
       const valid=mocks.filter(a=>a.correctCount+a.wrongCount);
       const avg=valid.length?valid.reduce((sum,a)=>sum+a.correctCount/(a.correctCount+a.wrongCount),0)/valid.length:null;
       const trend=mocks.filter(a=>a.totalMarks>0).slice(0,12).reverse();
-      return <section key={exam} className="ad-box"><h2>{exam==="JEE"?"JEE Main":"MHT-CET"} · {mocks.length} mocks</h2>
+      return <section key={exam} className="ee-admin-box"><h2>{exam==="JEE"?"JEE Main":"MHT-CET"} · {mocks.length} mocks</h2>
         <p>Full papers only · Mean accuracy {pct(avg)} · Best by percentage {best?best.score+" / "+best.totalMarks:"—"}</p>
         {trend.length>0&&<><div className="sm-chart">{trend.map(a=><div key={a._id} title={date(a.finalizedAt||a.submittedAt)+" · "+a.score+"/"+a.totalMarks}>
           <small>{pct(a.score/a.totalMarks)}</small><i style={{height:Math.max(2,Math.min(100,a.score/a.totalMarks*100))}}/></div>)}</div>
           <small>Latest {trend.length} scores · oldest to newest</small></>}
       </section>;
     })}</div>
-    <section className="ad-box"><h2>Subject accuracy · includes practice</h2>
+    <section className="ee-admin-box"><h2>Subject accuracy · includes practice</h2>
       {subjects.length===0&&<p>No evaluated responses available.</p>}
       {subjects.map(row=><div key={row.label} className="sm-meter"><span>{row.label}</span><progress value={row.correct} max={row.n}/>{pct(row.correct/row.n)} · {row.correct}/{row.n}</div>)}
       <h2>Chapters with at least three answers</h2>
@@ -167,28 +167,28 @@ export function Profile({data,manage,token}){
     [],["Subject","Correct","Answered","Accuracy"],...data.subjects.map(c=>[c.label,c.correct,c.n,pct(c.correct/c.n)]),
     [],["Chapter","Correct","Answered","Accuracy"],...data.chapters.map(c=>[c.label,c.correct,c.n,pct(c.correct/c.n)])]);
   return <>
-    <div className="ad-box ad-line"><Identity s={s}/><div className="sm-controls"><button onClick={report}><Download/>Report CSV</button>
-      <button className="ad-create" onClick={()=>manage(s)}>Manage student</button></div></div>
+    <div className="ee-admin-box ee-admin-line"><Identity s={s}/><div className="sm-controls"><button onClick={report}><Download/>Report CSV</button>
+      <button className="ee-admin-create" onClick={()=>manage(s)}>Manage student</button></div></div>
     <div className="sm-controls sm-tabs">{["Overview","Performance","Test history","Predictions","Integrity","Payments","Admin history"].map(t=>
       <button key={t} aria-pressed={tab===t} onClick={()=>setTab(t)}>{t}</button>)}</div>
-    {tab==="Overview"&&<section className="ad-box"><h2>Account details</h2><dl className="sm-details">
+    {tab==="Overview"&&<section className="ee-admin-box"><h2>Account details</h2><dl className="sm-details">
       {[["Student ID",s._id],["Registered · IST",date(s.createdAt)],["Target",target(s)],["Class",s.grade||"—"],["Plan",plan(s)],["Status",status(s)],
         ["Completed tests",attempts.length],["Account attempt counter",s.testsAttempted],["Linked parents",parents.map(p=>p.name+" · "+p.email).join(", ")||"None"]].map(([k,v])=>
           <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
       <p>Completed tests include practice and timed-out attempts. The account counter is tracked separately for access limits.</p></section>}
     {tab==="Performance"&&<Performance {...data}/>}
-    {tab==="Test history"&&<section className="ad-box"><h2>Completed tests · {attempts.length}</h2>
+    {tab==="Test history"&&<section className="ee-admin-box"><h2>Completed tests · {attempts.length}</h2>
       <Table headers={[...testHeaders,"Result"]} rows={attempts.map(a=>[...testRow(a),<details><summary>View result</summary>
         <p>{a.status} · {a.correctCount} correct · {a.wrongCount} wrong · {a.unattemptedCount} skipped</p>
         <small>Attempt {a._id}</small></details>])}/></section>}
     {tab==="Predictions"&&<ScoreForecast token={token} studentId={s._id}/>}
-    {tab==="Integrity"&&<section className="ad-box"><h2>Exam activity · {logs.length}</h2>
+    {tab==="Integrity"&&<section className="ee-admin-box"><h2>Exam activity · {logs.length}</h2>
       <p>Recorded events and timeouts are signals for review. An event alone does not establish misconduct.</p>
       <Table headers={["Event","Exam","Time · IST","Attempt"]} rows={logs.map(e=>[e.eventType.replaceAll("_"," "),e.examType,date(e.timestamp),e.testAttemptId])}/></section>}
-    {tab==="Payments"&&<section className="ad-box"><h2>{plan(s)} · {purchases.length} purchased tests</h2>
+    {tab==="Payments"&&<section className="ee-admin-box"><h2>{plan(s)} · {purchases.length} purchased tests</h2>
       <p>{purchases.join(" · ")||"No individual purchases"}</p>
       <Table headers={["Date · IST","Purchase","Amount","Status"]} rows={payments.map(p=>[date(p.createdAt),p.type==="full"?"Full access":p.title||p.testId,(p.amount/100).toLocaleString("en-IN",{style:"currency",currency:"INR"}),p.status])}/></section>}
-    {tab==="Admin history"&&<section className="ad-box"><h2>Account changes</h2>
+    {tab==="Admin history"&&<section className="ee-admin-box"><h2>Account changes</h2>
       <Table headers={["Date · IST","Admin","Action","Changes","Reason"]} rows={actions.map(a=>[date(a.at),a.by,labels[a.action],Object.entries(a.after).map(([k,v])=>
         <div key={k}>{k} · {String(a.before[k]??"—")} → {String(v)}</div>),a.reason])}/></section>}
   </>;

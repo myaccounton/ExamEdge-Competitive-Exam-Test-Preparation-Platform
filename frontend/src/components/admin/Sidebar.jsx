@@ -18,18 +18,18 @@ export const actions = [
 ];
 
 export function Sidebar({tab,go,user,logout,settings}) {
-  return <aside className="ad-rail" id="admin-navigation">
-    <Link to="/" className="ad-brand" title="ExamEdge home"><GraduationCap/><span>ExamEdge</span></Link>
+  return <aside className="ee-admin-rail" id="admin-navigation">
+    <Link to="/" className="ee-admin-brand" title="ExamEdge home"><GraduationCap/><span>ExamEdge</span></Link>
     <nav aria-label="Admin sections">
       <small>Workspace</small>
       {sections.map(([id,title,Icon]) => <button key={id} title={title} aria-label={title}
         aria-current={(tab==="upload"?"questions":tab)===id?"page":undefined}
         onClick={()=>go(id)}><Icon/><span>{title}</span></button>)}
     </nav>
-    <div className="ad-bottom">
+    <div className="ee-admin-bottom">
       <Link to="/" title="Back to site" aria-label="Back to site"><ArrowUpRight/><span>Back to site</span></Link>
       <button title="Settings" aria-label="Settings" onClick={settings}><Settings/><span>Settings</span></button>
-      <div className="ad-account">
+      <div className="ee-admin-account">
         <Link to="/profile" title="Profile"><b>{user.name?.[0]?.toUpperCase() || "A"}</b><span>{user.name}<em>Administrator</em></span></Link>
         <button title="Log out" aria-label="Log out" onClick={logout}><LogOut/></button>
       </div>

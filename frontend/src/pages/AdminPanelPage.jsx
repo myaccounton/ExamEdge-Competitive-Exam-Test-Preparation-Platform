@@ -66,13 +66,13 @@ function Console({user,token}) {
     setParams(id==="dashboard"?{}:{tab:id});
   }
   const expanded=mobile?open:!collapsed;
-  return <div className={"ad-shell "+(!expanded?"ad-compact ":"")+(open?"ad-open":"")} onKeyDown={e=>{if(e.key==="Escape")setOpen(false);}}>
-    {open && <button aria-label="Dismiss navigation" className="ad-scrim" onClick={()=>setOpen(false)}/>}
+  return <div className={"ee-admin-shell "+(!expanded?"ee-admin-compact ":"")+(open?"ee-admin-open":"")} onKeyDown={e=>{if(e.key==="Escape")setOpen(false);}}>
+    {open && <button aria-label="Dismiss navigation" className="ee-admin-scrim" onClick={()=>setOpen(false)}/>}
     <Sidebar tab={tab} go={go} user={user} settings={()=>{setOpen(false);setSettingsOpen(true);settings.current.showModal();}}
       logout={()=>{dispatch(clearSession());nav("/login");}}/>
-    <div className="ad-work">
+    <div className="ee-admin-work">
       <Topbar {...{tab,go,expanded,user,settingsOpen}} alerts={data?.alerts} toggle={()=>mobile?setOpen(!open):setCollapsed(!collapsed)}/>
-      <main className="ad-main">
+      <main className="ee-admin-main">
         {tab==="dashboard" && <AdminOverview {...{data,error,busy,go,days,setDays,user}} refresh={()=>setRevision(r=>r+1)}/>}
         {(tab==="questions" || tab==="upload") && <AdminQuestionsPage key={tab} initialMode={tab==="upload"?"upload":"manual"}/>}
         {tab==="students" && <StudentManagement token={token}/>}
@@ -81,10 +81,10 @@ function Console({user,token}) {
         {tab==="cheating" && <AdminCheatingLogs/>}
       </main>
     </div>
-    <dialog className="ad-dialog" ref={settings} onClose={()=>setSettingsOpen(false)} aria-label="Dashboard settings">
+    <dialog className="ee-admin-dialog" ref={settings} onClose={()=>setSettingsOpen(false)} aria-label="Dashboard settings">
       <h2>Dashboard settings</h2>
-      <div className="ad-line">Appearance {settingsOpen && <ThemeToggle/>}</div>
-      <label className="ad-line">Default chart range
+      <div className="ee-admin-line">Appearance {settingsOpen && <ThemeToggle/>}</div>
+      <label className="ee-admin-line">Default chart range
         <select value={defaultDays} onChange={e=>{
           setDefaultDays(Number(e.target.value));
           setDays(Number(e.target.value));

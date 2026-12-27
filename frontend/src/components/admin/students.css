@@ -4,11 +4,11 @@
 .sm p{margin:6px 0;line-height:1.6}
 .sm button:not(.forecast button),.sm-controls,.sm-person,.sm-search,.sm-meter{display:flex;align-items:center;gap:9px}
 .sm button:not(.forecast button){font-weight:600;text-align:left;justify-self:start}
-.sm button:not(.ad-create,.ad-box,.forecast button),.sm summary{color:var(--accent);cursor:pointer}
-.sm button:hover:not(:disabled,.ad-create),.sm-jump:hover{color:#7770ff}
+.sm button:not(.ee-admin-create,.ee-admin-box,.forecast button),.sm summary{color:var(--accent);cursor:pointer}
+.sm button:hover:not(:disabled,.ee-admin-create),.sm-jump:hover{color:#7770ff}
 .sm button:disabled{cursor:default}
 .sm-stats{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px}
-.sm-stats button.ad-box{width:100%;flex-direction:column;align-items:flex-start;gap:3px;padding:16px;color:var(--muted);font-size:13px}
+.sm-stats button.ee-admin-box{width:100%;flex-direction:column;align-items:flex-start;gap:3px;padding:16px;color:var(--muted);font-size:13px}
 .sm-stats strong{font-size:26px;color:var(--ink)}
 .sm-stats svg{color:#7067ef}
 .sm-stats button:nth-child(2) svg{color:#cf8a10}
@@ -37,7 +37,7 @@
 .sm-menu{display:grid;gap:14px;margin-top:18px}
 .sm-menu label>*{display:block;width:100%;margin-top:6px}
 .sm-menu button{padding:10px;border-radius:9px;width:100%}
-.sm-menu button:not(.ad-create){background:var(--canvas)}
+.sm-menu button:not(.ee-admin-create){background:var(--canvas)}
 .sm-tabs button{padding:9px 12px;border-radius:10px}
 .sm .sm-tabs button[aria-pressed=true]{background:#5146df;color:white}
 .sm-grid,.sm-details{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(330px,100%),1fr));gap:16px}
@@ -51,4 +51,4 @@
 .sm-chart i{display:block;background:linear-gradient(#645bee,#928bff);border-radius:6px 6px 0 0;margin:5px auto 0;max-width:58px}
 .sm-jump{text-align:left}
 @media(max-width:1100px){.sm-stats{grid-template-columns:repeat(3,1fr)}}
-@media(max-width:580px){.sm .ad-box{padding:13px}.sm-stats{grid-template-columns:repeat(2,1fr);gap:8px}.sm-controls{gap:7px}.sm-controls select{flex:1 1 110px}.sm .ad-line{gap:14px}}
+@media(max-width:580px){.sm .ee-admin-box{padding:13px}.sm-stats{grid-template-columns:repeat(2,1fr);gap:8px}.sm-controls{gap:7px}.sm-controls select{flex:1 1 110px}.sm .ee-admin-line{gap:14px}}

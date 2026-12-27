@@ -22,7 +22,7 @@ export function useStudio(path){
 export function Pick({label,value,values,set,all=false}){
  return <label>{label}<select value={value??""} onChange={e=>set(e.target.value)}>{all&&<option value="">All</option>}{values.map(v=><option key={v} value={v}>{v}</option>)}</select></label>
 }
-export function Cards({values,onLive}){return <div className="st-cards">{Object.entries(values).map(([k,v])=>k==="Live Attempts"&&onLive?<button key={k} className="ad-box" style={{display:"block",width:"100%"}} onClick={onLive}>{k} ↗<strong>{v}</strong></button>:<div key={k} className="ad-box">{k}<strong>{v}</strong></div>)}</div>}
+export function Cards({values,onLive}){return <div className="st-cards">{Object.entries(values).map(([k,v])=>k==="Live Attempts"&&onLive?<button key={k} className="ee-admin-box" style={{display:"block",width:"100%"}} onClick={onLive}>{k} ↗<strong>{v}</strong></button>:<div key={k} className="ee-admin-box">{k}<strong>{v}</strong></div>)}</div>}
 export function Preview({q,i=1,n=1}){
  const [a,set]=useState({});
  return <div className="study-grid"><QuestionCard question={q} answer={a} onAnswer={set} questionNumber={i} totalQuestions={n} variant={family(q.exam)==="JEE"?"jee":"mhtcet"}/></div>
@@ -72,10 +72,10 @@ export function AdminQuestionsPage({initialMode}){
  if(f.sort==="Oldest")rows.reverse();if(f.sort==="Difficulty")rows.sort((a,b)=>b.difficulty-a.difficulty);if(f.sort==="Most answered")rows.sort((a,b)=>b.stats.n-a.stats.n);
  const slice=rows.slice(page*15,page*15+15);
  return <div className="sm studio">
- <div className="ad-line"><h1>Question Bank</h1><button className="ad-create" onClick={()=>open()}>＋ Add question</button></div>
+ <div className="ee-admin-line"><h1>Question Bank</h1><button className="ee-admin-create" onClick={()=>open()}>＋ Add question</button></div>
  <div className="sm-controls sm-tabs">{["Library","Import","Analytics","Archived"].map(t=><button key={t} aria-pressed={tab===t} onClick={()=>{reset();go(t);notice("");if(t==="Archived")filter({state:"archived"})}}>{t}</button>)}</div>
  {msg&&<p role="status">{msg}</p>}{busy&&"Working…"}
- {!data?<button onClick={load}>{msg?"Retry":"Loading…"}</button>:tab==="Editor"?<div className="st-split"><section className="ad-box">
+ {!data?<button onClick={load}>{msg?"Retry":"Loading…"}</button>:tab==="Editor"?<div className="st-split"><section className="ee-admin-box">
  <h2>{item?"Edit question":"New question"}</h2>{!!item?.stats.tests.length&&<p>Saving creates a revision. Existing papers stay unchanged.</p>}
  <div className="sm-controls">{pick("exam",["JEE Main","MHT-CET"])}{pick("subject",["Physics","Chemistry","Mathematics","Biology"])}{field("chapter")}{field("topic")}{pick("type",["MCQ","NUMERICAL"])}{field("difficulty","number")}</div>
  <label>Question · **bold**, _italic_, $LaTeX$<textarea rows="5" value={r.text} onChange={e=>update("text",e.target.value)}/></label>
@@ -83,16 +83,16 @@ export function AdminQuestionsPage({initialMode}){
  {r.diagram&&<button onClick={()=>update("diagram","")}>Remove diagram</button>}
  <div className="sm-controls">{r.type==="MCQ"&&Array.from("ABCDEFGHIJ").filter(k=>k in r).map(k=>field(k))}{field("answer")}{field("points","number")}{field("penalty","number")}</div>
  <label>Explanation<textarea value={r.explanation} onChange={e=>update("explanation",e.target.value)}/></label>
- <div className="sm-controls">{["draft","published"].map(state=><button key={state} disabled={busy} className="ad-create" onClick={()=>run(()=>save({rows:[convert(r,state)],edit:item?._id,revision:item?.updatedAt||""}))}>{state==="draft"?"Save draft":"Publish"}</button>)}</div>
- {item&&<Audit item={item}/>}</section><section className="ad-box"><h2>Student preview</h2><Preview key={item?._id} q={convert(r)}/></section></div>
- :tab==="Import"?<section className="ad-box"><h2>Import questions</h2><p>CSV, XLSX or JSON · up to 500 rows per batch, under 1 MB. Imported questions start as drafts.</p>
+ <div className="sm-controls">{["draft","published"].map(state=><button key={state} disabled={busy} className="ee-admin-create" onClick={()=>run(()=>save({rows:[convert(r,state)],edit:item?._id,revision:item?.updatedAt||""}))}>{state==="draft"?"Save draft":"Publish"}</button>)}</div>
+ {item&&<Audit item={item}/>}</section><section className="ee-admin-box"><h2>Student preview</h2><Preview key={item?._id} q={convert(r)}/></section></div>
+ :tab==="Import"?<section className="ee-admin-box"><h2>Import questions</h2><p>CSV, XLSX or JSON · up to 500 rows per batch, under 1 MB. Imported questions start as drafts.</p>
  <div className="sm-controls"><button onClick={()=>download([blank])}>CSV template</button><button onClick={()=>download([blank],true)}>JSON template</button><input type="file" accept=".csv,.xlsx,.json" onChange={e=>{const file=e.target.files[0];run(()=>parse(file))}}/></div>
- {batch&&<><button disabled={busy||!!batch.errors.length} className="ad-create" onClick={()=>run(()=>save({rows:batch.list}))}>Import {batch.list.length} drafts</button>{batch.list.map((q,i)=><p key={i}>{i+1} · {q.text} · {batch.errors.find(e=>e.row===i+1)?.message||"Ready"}</p>)}</>}</section>
+ {batch&&<><button disabled={busy||!!batch.errors.length} className="ee-admin-create" onClick={()=>run(()=>save({rows:batch.list}))}>Import {batch.list.length} drafts</button>{batch.list.map((q,i)=><p key={i}>{i+1} · {q.text} · {batch.errors.find(e=>e.row===i+1)?.message||"Ready"}</p>)}</>}</section>
  :<><Cards values={{Total:qs.length,...Object.fromEntries(["exam","subject","difficulty","type","usage"].flatMap(k=>unique(qs.map(keys[k])).map(v=>[v,qs.filter(q=>keys[k](q)===v).length])))}}/>
- <section className="ad-box"><div className="sm-controls"><input placeholder="Question or ID" value={f.search||""} onChange={e=>apply("search",e.target.value)}/>{Object.entries(keys).map(([k,fn])=><Pick key={k} label={k} values={unique(qs.map(fn))} value={f[k]} all set={v=>apply(k,v)}/>)}<label>Added<input type="date" value={f.date||""} onChange={e=>apply("date",e.target.value)}/></label><Pick label="Sort" values={["Newest","Oldest","Difficulty","Most answered"]} value={f.sort} set={v=>apply("sort",v)}/><button onClick={reset}>Reset</button></div>
+ <section className="ee-admin-box"><div className="sm-controls"><input placeholder="Question or ID" value={f.search||""} onChange={e=>apply("search",e.target.value)}/>{Object.entries(keys).map(([k,fn])=><Pick key={k} label={k} values={unique(qs.map(fn))} value={f[k]} all set={v=>apply(k,v)}/>)}<label>Added<input type="date" value={f.date||""} onChange={e=>apply("date",e.target.value)}/></label><Pick label="Sort" values={["Newest","Oldest","Difficulty","Most answered"]} value={f.sort} set={v=>apply("sort",v)}/><button onClick={reset}>Reset</button></div>
  <div className="sm-controls"><button onClick={()=>select(rows.map(q=>q._id))}>Select all {rows.length}</button><button onClick={()=>select([])}>Clear {ids.length}</button>
  {!!ids.length&&<>{["published","archived"].map(state=><button disabled={busy} key={state} onClick={()=>patch({state})}>{state==="published"?"Publish / restore":"Archive"}</button>)}<button onClick={()=>download(chosen.map(flat),true)}>Export JSON</button><button onClick={()=>download(chosen.map(flat))}>Export CSV</button><Pick label="Bulk edit" values={["difficulty","subject","chapter"]} value={bulk} set={change}/><input placeholder="New value" value={value} onChange={e=>input(e.target.value)}/><button disabled={busy} onClick={()=>patch({[bulk]:bulk==="difficulty"?Number(value):value})}>Apply</button></>}</div>
- {slice.map(q=>{const s=q.stats;return <article key={q._id}><div className="ad-line"><label><input type="checkbox" checked={ids.includes(q._id)} onChange={e=>select(e.target.checked?[...ids,q._id]:ids.filter(k=>k!==q._id))}/> {q.exam} · {q.subject} / {q.chapter} · {level(q)} · {q.state}</label><button onClick={()=>open(q)}>Edit</button></div>
+ {slice.map(q=>{const s=q.stats;return <article key={q._id}><div className="ee-admin-line"><label><input type="checkbox" checked={ids.includes(q._id)} onChange={e=>select(e.target.checked?[...ids,q._id]:ids.filter(k=>k!==q._id))}/> {q.exam} · {q.subject} / {q.chapter} · {level(q)} · {q.state}</label><button onClick={()=>open(q)}>Edit</button></div>
  <strong>{q.text}</strong><details open={tab==="Analytics"}><summary>{s.seen} appearances · {s.n} answers · {pct(s.hits,s.n)} accuracy · {analysis(q)}</summary>
  <p>{q._id} · {pct(s.seen-s.n,s.seen)} skipped · {s.n?(s.ms/s.n/1000).toFixed(1)+" s":"—"} average · {Object.entries(s.choices).map(([k,n])=>k+" × "+n).join(" · ")}</p>
  <p>Tests · {s.tests.join(", ")||"Unused"}</p></details></article>})}

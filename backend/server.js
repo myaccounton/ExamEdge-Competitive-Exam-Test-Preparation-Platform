@@ -34,6 +34,11 @@ if(process.env.NODE_ENV==="production"){
   }
 }else connectMongoWithRetry(MONGO_URI);
 
+if (process.env.RENDER === "true" && !process.env.ML_SERVICE_URL) {
+  const { startRenderML } = await import("./config/renderML.js");
+  await startRenderML();
+}
+
 const server = http.createServer(app);
 server.on("error", (err) => {
   if (err?.code === "EADDRINUSE") {

@@ -19,12 +19,14 @@ export function PaymentButton({ type = "full", testId = null, onPaymentSuccess, 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
+  if (import.meta.env.PROD && !["test","live"].includes(import.meta.env.VITE_PAYMENT_MODE)) {
+    return <small>Purchases are currently unavailable.</small>;
+  }
   const handlePayment = async () => {
     try {
       setLoading(true);
       setError("");
 
-      await loadCheckout();
       const orderData = await apiFetch("/api/payment/create-order", {
         method: "POST",
         token: accessToken,
@@ -35,6 +37,10 @@ export function PaymentButton({ type = "full", testId = null, onPaymentSuccess, 
         throw new Error(orderData?.message || "Failed to create order or missing order_id");
       }
 
+      if(import.meta.env.PROD && orderData.mode!==import.meta.env.VITE_PAYMENT_MODE) {
+        throw new Error("Checkout configuration mismatch. Contact support.");
+      }
+      await loadCheckout();
       let keyData = null;
       if (!orderData.key && !orderData.key_id) {
         keyData = await apiFetch("/api/payment/get-key", { token: accessToken });

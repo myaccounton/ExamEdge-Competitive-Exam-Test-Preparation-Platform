@@ -17,6 +17,7 @@ export function AdminCheatingLogs() {
   const { accessToken } = useSelector((s) => s.auth);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [downloading, setDownloading] = useState(false);
   const [items, setItems] = useState([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
@@ -64,7 +65,8 @@ export function AdminCheatingLogs() {
   }
 
   async function onDownloadPdf() {
-    if (!accessToken) return;
+    if (!accessToken || downloading) return;
+    setDownloading(true);
     setError("");
     try {
       const query = toQuery({
@@ -73,16 +75,9 @@ export function AdminCheatingLogs() {
         from: fromDate ? new Date(fromDate).toISOString() : "",
         to: toDate ? new Date(`${toDate}T23:59:59.999Z`).toISOString() : ""
       });
-      const API_URL = import.meta.env.VITE_API_URL || import.meta.env.VITE_API_BASE_URL || "http://localhost:4000";
-      const res = await fetch(`${API_URL}/api/admin/cheating-logs/export?${query}`, {
-        headers: { Authorization: `Bearer ${accessToken}` },
-        credentials: "include"
+      const blob = await apiFetch(`/api/admin/cheating-logs/export?${query}`, {
+        token: accessToken, responseType: "pdf"
       });
-      if (!res.ok) {
-        const body = await res.json().catch(() => ({}));
-        throw new Error(body.message || `Request failed (${res.status})`);
-      }
-      const blob = await res.blob();
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
@@ -90,9 +85,11 @@ export function AdminCheatingLogs() {
       document.body.appendChild(a);
       a.click();
       a.remove();
-      URL.revokeObjectURL(url);
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
     } catch (e) {
       setError(e.message || "Failed to download PDF report");
+    } finally {
+      setDownloading(false);
     }
   }
 
@@ -125,7 +122,7 @@ export function AdminCheatingLogs() {
             </label>
             <div className="flex gap-2">
               <Button type="submit" variant="primary" isLoading={busy} disabled={busy}>Apply</Button>
-              <Button type="button" variant="outline" onClick={onDownloadPdf}>Download PDF Report</Button>
+              <Button type="button" variant="outline" onClick={onDownloadPdf} disabled={downloading} isLoading={downloading}>Download PDF Report</Button>
             </div>
           </form>
         </CardBody>

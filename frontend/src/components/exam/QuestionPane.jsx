@@ -1,6 +1,6 @@
 import "katex/dist/katex.min.css";
 import React from "react";
-import { BlockMath, InlineMath } from "react-katex";
+import { BlockMath, InlineMath } from "./MathText";
 
 function RenderStatement({ question }) {
   const blocks = question.statement?.length

@@ -1,4 +1,5 @@
 """Private loopback API. Express is the identity and role boundary."""
+import os
 import asyncio
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
@@ -33,7 +34,7 @@ def manifest():
 
 
 def authorize(x_service_key: str = Header(default="")):
-    if not x_service_key or not secrets.compare_digest(x_service_key, KEY.read_text().strip()):
+    if not x_service_key or not secrets.compare_digest(x_service_key, (os.getenv("ML_SERVICE_KEY") or KEY.read_text()).strip()):
         raise HTTPException(403, "Private endpoint")
 
 
@@ -64,8 +65,10 @@ async def monitor(db):
 
 @asynccontextmanager
 async def lifespan(app):
-    if not KEY.exists():
-        KEY.write_text(secrets.token_urlsafe(36))
+    if not os.getenv("ML_SERVICE_KEY") and not KEY.exists():
+        with KEY.open("x") as output:
+            KEY.chmod(0o600)
+            output.write(secrets.token_urlsafe(36))
     db = database()
     app.state.db = db
     db.scorepredictions.create_index([("student",1),("pattern",1),("anchor",1)],unique=True)
@@ -136,7 +139,23 @@ def describe(pattern,seq):
                 subjects=subjects, tips=tips, prediction=None, factors=[])
 
 
-def forecast(db,uid,pattern,seq,info):
+def estimate(bundle, seq):
+    last = seq[-1]
+    model = bundle["model"]
+    x = pd.DataFrame([features(seq)])[bundle["columns"]]
+    value = float(model.predict(x)[0])
+    if not np.isfinite(value) or not -last["maximum"] <= value <= last["maximum"]:
+        return None, []
+    deltas = {}
+    for col in x.columns:
+        changed = x.copy()
+        changed[col] = bundle["reference"][col]
+        deltas[col] = round(value - float(model.predict(changed)[0]),2)
+    factors = sorted(deltas.items(),key=lambda pair:-abs(pair[1]))[:3]
+    return value, factors
+
+
+def forecast(db,uid,pattern,seq,info,*,persist=True):
     card = describe(pattern,seq)
     if len(seq)<MIN_HISTORY:
         return dict(card,status="short_history")
@@ -154,19 +173,13 @@ def forecast(db,uid,pattern,seq,info):
         bundle = joblib.load(STORE/"real"/info["version"]/(pattern+".joblib"))
         if bundle.get("source") != "real" or bundle.get("pattern") != pattern:
             raise HTTPException(503, "Artifact mismatch")
-        model = bundle["model"]
-        x = pd.DataFrame([features(seq)])[bundle["columns"]]
-        value = float(model.predict(x)[0])
-        if not np.isfinite(value) or not -last["maximum"] <= value <= last["maximum"]:
+        value, factors = estimate(bundle, seq)
+        if value is None:
             return dict(card,status="out_of_range")
-        deltas = {}
-        for col in x.columns:
-            changed = x.copy()
-            changed[col] = bundle["reference"][col]
-            deltas[col] = round(value - float(model.predict(changed)[0]),2)
-        factors = sorted(deltas.items(),key=lambda pair:-abs(pair[1]))[:3]
         row = dict(**key, created=datetime.now(timezone.utc), version=info["version"],
                    prediction=round(value,1),maximum=last["maximum"],actual=None,factors=factors)
+        if not persist:
+            return dict(card, status="ready", prediction=row["prediction"], factors=factors, version=row["version"])
         try:
             db.scorepredictions.insert_one(row)
         except DuplicateKeyError:
@@ -176,18 +189,83 @@ def forecast(db,uid,pattern,seq,info):
                 version=saved["version"])
 
 
+@app.post("/preview/{student}")
+def preview(student: str):
+    """Admin inspection must neither resolve nor save student forecasts."""
+    if not ObjectId.is_valid(student):
+        raise HTTPException(400, "Invalid student")
+    db, uid = app.state.db, ObjectId(student)
+    seqs = groups(extract(db, uid)[0])
+    info = manifest()
+    cards = family_cards(seqs, lambda p, seq: forecast(db, uid, p, seq, info, persist=False))
+    return dict(mode="production", cards=cards, history=history(db, uid, seqs), minimum=MIN_HISTORY)
+
+
 @app.post("/predict/{student}")
 def predict(student: str):
     db,uid,seqs = student_data(student)
     info = manifest()
+    cards = family_cards(seqs, lambda p, seq: forecast(db, uid, p, seq, info))
+    return dict(mode="production", cards=cards, history=history(db,uid,seqs), minimum=MIN_HISTORY)
+
+
+def family_cards(seqs, make_card):
     # Pick one recent format per family without pooling different marking scales.
     latest = {}
     for (pattern, _), seq in sorted(seqs.items(), key=lambda item: item[1][-1]["end"]):
         latest[seq[-1]["family"]] = (pattern, seq)
-    cards = [forecast(db, uid, *latest[family], info) if family in latest else
+    return [make_card(*latest[family]) if family in latest else
              dict(family=family, status="no_history", count=0, minimum=MIN_HISTORY, prediction=None)
              for family in ("JEE", "MHT")]
-    return dict(cards=cards,history=history(db,uid,seqs),minimum=MIN_HISTORY)
+
+
+# Match the generator's two templates explicitly, including penalties and subject mix.
+DEMO_FORMATS = {
+    "JEE-264-66-10800-PCM": (4, 1, (24, 21, 21)),
+    "MHT-150-150-10800-PCM": (1, 0, (50, 50, 50)),
+}
+
+
+def experimental_card(pattern, seq, info):
+    card = describe(pattern, seq)
+    if len(seq) < MIN_HISTORY:
+        return dict(card, status="short_history")
+    key = pattern.rsplit("-", 1)[0]
+    if key not in DEMO_FORMATS:
+        return dict(card, status="unsupported")
+    correct, penalty, counts = DEMO_FORMATS[key]
+    rule = seq[-1].get("marking", {})
+    mix = seq[-1].get("subject_counts", {})
+    if (rule.get("mode") != "UNIFORM_NEGATIVE" or rule.get("correct") != correct
+            or abs(rule.get("wrong", 0)) != penalty or rule.get("unanswered", 0) != 0
+            or (mix.get("physics"), mix.get("chemistry"), mix.get("mathematics", mix.get("math"))) != counts):
+        return dict(card, status="unsupported")
+    report = info.get("patterns", {}).get(key, {})
+    if info.get("source") != "synthetic" or not report.get("winner"):
+        return dict(card, status="demo_unavailable")
+    path = STORE / "synthetic" / info["version"] / (key + ".joblib")
+    if not path.is_file():
+        return dict(card, status="demo_unavailable")
+    bundle = joblib.load(path)
+    if bundle.get("source") != "synthetic" or bundle.get("pattern") != key or bundle.get("model") is None:
+        return dict(card, status="demo_unavailable")
+    value, factors = estimate(bundle, seq)
+    if value is None or value < -penalty * sum(counts):
+        return dict(card, status="out_of_range")
+    return dict(card, status="experimental", prediction=round(value, 1),
+                factors=factors, version=info["version"], model=report["winner"])
+
+
+@app.post("/experimental/{student}")
+def experimental(student: str):
+    if not ObjectId.is_valid(student):
+        raise HTTPException(400, "Invalid student")
+    # Deliberately avoid student_data(), which reconciles production outcomes.
+    seqs = groups(extract(app.state.db, ObjectId(student))[0])
+    file = STORE / "synthetic/latest.json"
+    info = json.loads(file.read_text()) if file.is_file() else {}
+    cards = family_cards(seqs, lambda p, seq: experimental_card(p, seq, info))
+    return dict(mode="experimental", source="synthetic", cards=cards, history=[], minimum=MIN_HISTORY)
 
 
 def retrain():

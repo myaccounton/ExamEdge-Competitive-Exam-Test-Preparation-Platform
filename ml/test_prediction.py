@@ -67,6 +67,28 @@ class Dataset(unittest.TestCase):
             with self.assertRaises(ValueError):
                 normalize({**row,**changes},meta,template)
 
+    def test_demo_provenance_and_format(self):
+        seq = self.rows[:4]
+        key = seq[-1]["pattern"]
+        seq[-1].update(marking=dict(mode="UNIFORM_NEGATIVE", correct=4, wrong=1),
+                       subject_counts=dict(physics=24, chemistry=21, mathematics=21))
+        pattern = key + "-fixture"
+        info = dict(source="synthetic",version="demo",patterns={key:dict(winner="Linear")})
+        with tempfile.TemporaryDirectory() as tmp, patch.object(service, "STORE", Path(tmp)):
+            folder = Path(tmp)/"synthetic"/"demo"
+            folder.mkdir(parents=True)
+            x = pd.DataFrame({"previous":[10,20]})
+            model = LinearRegression().fit(x,[12,16])
+            bundle = dict(model=model,columns=["previous"],reference={"previous":15},pattern=key)
+            for source, expected in [("real","demo_unavailable"), ("synthetic","experimental")]:
+                joblib.dump(dict(bundle,source=source), folder/(key+".joblib"))
+                card = service.experimental_card(pattern, seq, info)
+                self.assertEqual(card["status"], expected)
+            self.assertIsNotNone(card["prediction"])
+            seq[-1]["marking"]["wrong"] = 0
+            self.assertEqual(service.experimental_card(pattern, seq, info)["status"],"unsupported")
+            self.assertEqual(service.experimental_card(pattern, seq[:2], info)["status"],"short_history")
+
     def test_synthetic_never_enabled(self):
         seq = self.rows[:4]
         p = seq[0]["pattern"]
@@ -96,6 +118,10 @@ class Integration(unittest.TestCase):
                 api.headers["X-Service-Key"]="fixture"
                 self.assertEqual(api.get("/health").status_code,200)
                 self.assertEqual([c["family"] for c in api.post("/predict/"+str(uid)).json()["cards"]],["JEE","MHT"])
+                demo = api.post("/experimental/"+str(uid)).json()
+                self.assertEqual(demo["mode"], "experimental")
+                self.assertEqual(demo["history"], [])
+                self.assertEqual(db.scorepredictions.count_documents({}), 0)
                 self.assertEqual(api.get("/metrics").json()["source"],"real")
                 with patch.object(service,"run") as job:
                     self.assertEqual(api.post("/retrain").status_code,202)

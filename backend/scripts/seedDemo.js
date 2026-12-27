@@ -8,6 +8,7 @@ import { Question } from "../models/Question.js";
 
 dotenv.config({ path: new URL("../.env", import.meta.url) });
 
+if(process.env.NODE_ENV==="production")throw Error("Demo data is disabled in production");
 const DEMO_EXAM = "JEE Main (PCM)";
 const DEMO_TEST_NAME = "Demo JEE Main Test - PCM (6Q)";
 

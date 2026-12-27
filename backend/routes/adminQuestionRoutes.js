@@ -16,10 +16,18 @@ import {
  */
 export const adminQuestionRoutes = Router();
 
+import {references,id} from "./studio.js";
+async function protect(req,res,next){
+ try{
+  const k=id.parse(req.params.id).toLowerCase();
+  if((await references([k])).used.has(k))return res.status(409).json({message:"Use Question Bank to revise a referenced question"});
+  next();
+ }catch(e){next(e)}
+}
 const guard = [authMiddleware(), roleMiddleware(["admin"])];
 
 adminQuestionRoutes.post("/", ...guard, adminCreateQuestion);
 adminQuestionRoutes.post("/bulk", ...guard, adminBulkCreateQuestions);
 adminQuestionRoutes.post("/bulk-upload", ...guard, uploadMemory.single("file"), adminBulkUploadQuestions);
-adminQuestionRoutes.put("/:id", ...guard, adminUpdateQuestion);
-adminQuestionRoutes.delete("/:id", ...guard, adminDeleteQuestion);
+adminQuestionRoutes.put("/:id", ...guard, protect, adminUpdateQuestion);
+adminQuestionRoutes.delete("/:id", ...guard, protect, adminDeleteQuestion);

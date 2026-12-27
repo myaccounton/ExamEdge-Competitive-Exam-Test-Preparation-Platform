@@ -1,31 +1,38 @@
-import React from 'react';
+import React from "react";
+import { Link } from "react-router-dom";
+import { Users, LayoutDashboard, Library, Files, Radio, ShieldAlert, GraduationCap, LogOut, Settings, FilePlus2, Upload, Plus, ArrowUpRight } from "lucide-react";
 
-export function Sidebar({ activeTab, onTabChange }) {
-  const tabs = [
-    { id: 'dashboard', label: 'Dashboard' },
-    { id: 'questions', label: 'Questions' },
-    { id: 'tests', label: 'Tests' },
-    { id: 'cheating', label: 'Cheating Logs' }
-  ];
+export const sections = [
+  ["dashboard","Dashboard",LayoutDashboard],
+  ["students","Students",Users],
+  ["questions","Question Bank",Library],
+  ["tests","Test Management",Files],
+  ["live","Live Monitoring",Radio],
+  ["cheating","Cheating logs",ShieldAlert]
+];
+export const actions = [
+  ["questions","Question Bank",FilePlus2],
+  ["tests","Test Management",Plus],
+  ["upload","Bulk upload",Upload],
+  ["cheating","View cheating logs",ShieldAlert]
+];
 
-  return (
-    <aside className="admin-rail md:w-56 text-white flex-shrink-0">
-      <h2 className="hidden md:block px-6 pt-6 pb-2 text-sm text-indigo-200">Administration</h2>
-      <nav aria-label="Admin sections" className="grid grid-cols-2 md:grid-cols-1 gap-1 p-3">
-        {tabs.map((tab) => (
-          <button
-            key={tab.id} aria-pressed={activeTab === tab.id}
-            onClick={() => onTabChange(tab.id)}
-            className={`w-full text-left px-4 py-3 rounded-xl transition-all font-medium ${
-              activeTab === tab.id
-                ? 'bg-indigo-600 text-white shadow-md'
-                : 'text-indigo-100 hover:bg-indigo-900 hover:text-white'
-            }`}
-          >
-            {tab.label}
-          </button>
-        ))}
-      </nav>
-    </aside>
-  );
+export function Sidebar({tab,go,user,logout,settings}) {
+  return <aside className="ad-rail" id="admin-navigation">
+    <Link to="/" className="ad-brand" title="ExamEdge home"><GraduationCap/><span>ExamEdge</span></Link>
+    <nav aria-label="Admin sections">
+      <small>Workspace</small>
+      {sections.map(([id,title,Icon]) => <button key={id} title={title} aria-label={title}
+        aria-current={(tab==="upload"?"questions":tab)===id?"page":undefined}
+        onClick={()=>go(id)}><Icon/><span>{title}</span></button>)}
+    </nav>
+    <div className="ad-bottom">
+      <Link to="/" title="Back to site" aria-label="Back to site"><ArrowUpRight/><span>Back to site</span></Link>
+      <button title="Settings" aria-label="Settings" onClick={settings}><Settings/><span>Settings</span></button>
+      <div className="ad-account">
+        <Link to="/profile" title="Profile"><b>{user.name?.[0]?.toUpperCase() || "A"}</b><span>{user.name}<em>Administrator</em></span></Link>
+        <button title="Log out" aria-label="Log out" onClick={logout}><LogOut/></button>
+      </div>
+    </div>
+  </aside>;
 }

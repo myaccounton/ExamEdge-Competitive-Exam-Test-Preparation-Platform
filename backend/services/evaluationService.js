@@ -47,9 +47,9 @@ export function evaluateTestAttempt({ test, questions, answers }) {
         : Math.abs(Number(answer.numericalValue) - Number(question.numericalAnswer)) <= 1e-6
       : false;
 
-    const marksAwarded = marksForQuestion({ marking: test.marking || {}, question, isCorrect, isAttempted });
+    const marksAwarded = marksForQuestion({ marking: test.usePoints ? {...test.marking,correct:question.points??test.marking.correct,wrong:question.penalty??test.marking.wrong} : test.marking || {}, question, isCorrect, isAttempted });
     const positiveMarksForQuestion = marksForQuestion({
-      marking: test.marking || {},
+      marking: test.usePoints ? {...test.marking,correct:question.points??test.marking.correct,wrong:question.penalty??test.marking.wrong} : test.marking || {},
       question,
       isCorrect: true,
       isAttempted: true

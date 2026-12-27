@@ -11,7 +11,7 @@ function layout(name) {
   const entry = new URL("../src/components/exam/layouts/ExamLayout" + name + ".jsx", import.meta.url);
   const result = buildSync({
     entryPoints: [fileURLToPath(entry)], bundle: true, write: false, platform: "node",
-    external: ["react", "react-katex", "lucide-react"], loader: { ".css": "empty" }
+    external: ["react", "lucide-react"], loader: { ".css": "empty" }
   });
   const mod = {};
   new Function("module", "require", result.outputFiles[0].text)(mod, require);

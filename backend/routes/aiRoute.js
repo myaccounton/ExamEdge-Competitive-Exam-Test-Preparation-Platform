@@ -48,6 +48,7 @@ aiRoute.post("/analysis", authMiddleware(), async (req, res, next) => {
       }
     }
 
+    if (!process.env.GROQ_API_KEY?.trim()) return res.json({available:false});
     const result = await generateAIAnalysis(data);
 
     const newAnalysis = await AiAnalysis.create({
@@ -62,10 +63,6 @@ aiRoute.post("/analysis", authMiddleware(), async (req, res, next) => {
 
     res.json(mergeClientAnalyticsPayload(newAnalysis, result));
   } catch (err) {
-    console.error("AI Generation Route Error: ", err);
-    res.status(500).json({
-      error: true,
-      message: err.message
-    });
+    next(err);
   }
 });

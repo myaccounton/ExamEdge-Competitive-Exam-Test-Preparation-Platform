@@ -82,7 +82,7 @@ def normalize(a, metadata, template):
         label = next(iter(subjects))
         label = label.title() if label in SUBJECTS else "Subject"
         pattern = pattern.replace("-PCM-", "-" + label + "-")
-    return dict(student=str(a["userId"]), attempt=str(a["_id"]), pattern=pattern,
+    return dict(marking=marking, subject_counts=dict(subjects), student=str(a["userId"]), attempt=str(a["_id"]), pattern=pattern,
                 family=family, maximum=maximum, score=score, start=start, end=end,
                 accuracy=counts["right"]/attempted if attempted else np.nan,
                 correct=counts["right"]/n, incorrect=counts["wrong"]/n,

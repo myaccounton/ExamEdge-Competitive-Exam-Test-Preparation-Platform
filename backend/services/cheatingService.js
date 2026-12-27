@@ -123,7 +123,7 @@ export async function createCheatingLogsBulk({ userId, attemptId, events = [] })
   }
 }
 
-export async function listCheatingLogs({ studentId = "", examType = "", from = "", to = "", page = 1, limit = 50 }) {
+export async function listCheatingLogs({ studentId = "", examType = "", from = "", to = "", page = 1, limit = 50, exportAll = false }) {
   const safePage = Math.max(1, Number(page || 1));
   const safeLimit = Math.max(1, Math.min(200, Number(limit || 50)));
 
@@ -140,12 +140,10 @@ export async function listCheatingLogs({ studentId = "", examType = "", from = "
   }
 
   const skip = (safePage - 1) * safeLimit;
-  const [items, total] = await Promise.all([
-    CheatingLog.aggregate([
+  const query = CheatingLog.aggregate([
       { $match: filter },
       { $sort: { timestamp: -1, _id: -1 } },
-      { $skip: skip },
-      { $limit: safeLimit },
+      ...(exportAll ? [] : [{ $skip: skip }, { $limit: safeLimit }]),
       {
         $lookup: {
           from: "users",
@@ -167,9 +165,9 @@ export async function listCheatingLogs({ studentId = "", examType = "", from = "
           studentName: { $ifNull: ["$student.name", "Unknown"] }
         }
       }
-    ]),
-    CheatingLog.countDocuments(filter)
-  ]);
+    ]);
+  if (exportAll) return { items: query.cursor({ batchSize: 200 }) };
+  const [items, total] = await Promise.all([query, CheatingLog.countDocuments(filter)]);
 
   return { items, total, page: safePage, limit: safeLimit };
 }
@@ -184,27 +182,47 @@ export async function writeCheatingLogsPdf({ logs, stream }) {
   doc.moveDown(1);
   doc.fillColor("#000");
 
-  const cols = [40, 145, 245, 320, 410];
-  doc.fontSize(10).text("Student Name", cols[0], doc.y, { width: 100 });
-  doc.text("Exam Type", cols[1], doc.y, { width: 95 });
-  doc.text("Event Type", cols[2], doc.y, { width: 70 });
-  doc.text("Timestamp", cols[3], doc.y, { width: 85 });
-  doc.text("Details", cols[4], doc.y, { width: 150 });
-  doc.moveDown(0.4);
-  doc.moveTo(40, doc.y).lineTo(555, doc.y).stroke();
-  doc.moveDown(0.4);
-
-  for (const row of logs) {
+  const cols = [40, 141, 222, 313, 410];
+  const widths = [95, 75, 85, 91, 145];
+  function row(values, header=false) {
+    doc.font(header ? "Helvetica-Bold" : "Helvetica").fontSize(9);
+    const height = Math.max(...values.map((v,i)=>doc.heightOfString(v,{width:widths[i]}))) + 9;
+    if (doc.y + height > 795 && !header) {
+      doc.addPage();
+      headings();
+      doc.font("Helvetica").fontSize(9);
+    }
     const y = doc.y;
-    const detailsText = typeof row.details === "string" ? row.details : JSON.stringify(row.details || {});
-    doc.fontSize(9).text(row.studentName || "Unknown", cols[0], y, { width: 100 });
-    doc.text(row.examType || "-", cols[1], y, { width: 95 });
-    doc.text(row.eventType || "-", cols[2], y, { width: 70 });
-    doc.text(new Date(row.timestamp).toLocaleString(), cols[3], y, { width: 85 });
-    doc.text(detailsText, cols[4], y, { width: 150 });
-    doc.moveDown(1.1);
-    if (doc.y > 760) doc.addPage();
+    values.forEach((v,i)=>doc.text(v,cols[i],y,{width:widths[i]}));
+    doc.y = y + height;
   }
-
-  doc.end();
+  function headings() {
+    row(["Student Name","Exam Type","Event Type","Timestamp","Details"],true);
+    doc.moveTo(40, doc.y-4).lineTo(555, doc.y-4).stroke();
+  }
+  try {
+    headings();
+    let count = 0;
+    for await (const entry of logs) {
+      if (stream.destroyed) break;
+      const details = typeof entry.details==="string" ? entry.details : JSON.stringify(entry.details || {});
+      const cells = [entry.studentName||"Unknown",entry.examType||"-",entry.eventType||"-",
+        new Date(entry.timestamp).toLocaleString(),details].map(String);
+      // Split oversized fields so a single event cannot overwrite the next page.
+      while (cells.some(Boolean)) {
+        const line = cells.map((value,i)=>{
+          let n = Math.min(value.length,1000);
+          while (n>1 && doc.heightOfString(value.slice(0,n),{width:widths[i]})>650) n=Math.floor(n/2);
+          cells[i]=value.slice(n);
+          return value.slice(0,n);
+        });
+        row(line);
+      }
+      count++;
+    }
+    if (!count) doc.text("No matching events.",40,doc.y);
+    doc.end();
+  } finally {
+    await logs.close?.();
+  }
 }

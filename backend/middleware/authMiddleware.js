@@ -1,4 +1,5 @@
 import jwt from "jsonwebtoken";
+import {blockedDemo} from "../config/production.js";
 import { User } from "../models/User.js";
 import { unauthorized, forbidden } from "./errorHandler.js";
 
@@ -15,10 +16,10 @@ export function authMiddleware() {
       } catch {
         throw unauthorized("Invalid access token");
       }
-      const user = await User.findById(payload.sub).select("_id email name role banned isPremium testsAttempted purchasedTests").lean();
+      const user = await User.findById(payload.sub).select("_id email name role banned isPremium manualPremium testsAttempted purchasedTests").lean();
       if (!user) throw unauthorized("User not found");
-      if (user.banned) throw forbidden("User is banned", "BANNED");
-      req.user = { id: user._id.toString(), email: user.email, name: user.name, role: user.role, isPremium: user.isPremium, testsAttempted: user.testsAttempted, purchasedTests: user.purchasedTests };
+      if (user.banned || blockedDemo(user.email)) throw forbidden("User is banned", "BANNED");
+      req.user = { id: user._id.toString(), email: user.email, name: user.name, role: user.role, isPremium: Boolean(user.isPremium || user.manualPremium), testsAttempted: user.testsAttempted, purchasedTests: user.purchasedTests };
       next();
     } catch (error) {
       next(error);

@@ -65,7 +65,10 @@ const UserSchema = new Schema(
     lockUntil: { type: Date, default: undefined, index: true },
     testsAttempted: { type: Number, default: 0 },
     purchasedTests: [{ type: mongoose.Schema.Types.ObjectId, ref: "Test" }],
-    isPremium: { type: Boolean, default: false }
+    manualPremium: { type: Boolean, default: false },
+    adminActions: { type: [{ actor: Schema.Types.ObjectId, at: Date, action: String, reason: String,
+      before: Schema.Types.Mixed, after: Schema.Types.Mixed }], select: false, default: undefined },
+    isPremium: { type: Boolean, default: false, get(value) { return Boolean(value || this.manualPremium); } }
   },
   { timestamps: true }
 );
@@ -84,4 +87,3 @@ UserSchema.pre("validate", function userValidate() {
 });
 
 export const User = mongoose.model("User", UserSchema);
-

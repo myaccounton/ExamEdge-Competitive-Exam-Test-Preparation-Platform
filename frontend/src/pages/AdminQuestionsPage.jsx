@@ -1,571 +1,102 @@
-import React, { useMemo, useState } from "react";
-import { useSelector } from "react-redux";
-import { apiFetch } from "../services/api.js";
-import { Card, CardBody } from "../components/ui/Card";
-import { Button } from "../components/ui/Button";
-import { Alert } from "../components/ui/Alert";
+import React,{useState,useEffect} from "react";
+import {useSelector} from "react-redux";
+import Papa from "papaparse";
+import {apiFetch} from "../services/api";
+import {QuestionCard} from "../components/exam/QuestionCard";
+import "./studio.css";
 
-/** Preset chapters per subject for admin question creation. */
-const SUBJECT_CHAPTERS = {
-  Physics: ["Kinematics", "Laws of Motion", "Work Energy Power"],
-  Chemistry: ["Atomic Structure", "Bonding", "Thermodynamics"],
-  Mathematics: ["Quadratic Equations", "Calculus", "Matrices"],
-  Biology: ["Cell: Structure & Function", "Human Physiology", "Genetics"]
+export const family=v=>/^JEE/i.test(v)?"JEE":"MHT";
+export const subject=v=>/^math/i.test(v)?"Mathematics":v;
+export const pct=(x,n)=>n?Math.round(100*x/n)+"%":"—";
+export const unique=a=>[...new Set(a)].sort();
+export const date=d=>d?new Date(d).toLocaleString("en-IN"):"—";
+export function useStudio(path){
+ const token=useSelector(s=>s.auth.accessToken);
+ const [data,set]=useState(),[msg,notice]=useState(""),[busy,wait]=useState(false);
+ const call=(path,body,method=body?"POST":"GET")=>apiFetch("/api/admin/studio/"+path,{token,method,body});
+ async function load(){try{set(await call(path));notice(old=>old.startsWith("Load failed")?"":old)}catch(e){notice("Load failed · "+e.message)}}
+ useEffect(()=>{load()},[path,token]);
+ async function run(fn){wait(true);notice("");try{await fn()}catch(e){notice(e.message)}finally{wait(false)}}
+ return {data,msg,busy,notice,call,load,run};
+}
+export function Pick({label,value,values,set,all=false}){
+ return <label>{label}<select value={value??""} onChange={e=>set(e.target.value)}>{all&&<option value="">All</option>}{values.map(v=><option key={v} value={v}>{v}</option>)}</select></label>
+}
+export function Cards({values,onLive}){return <div className="st-cards">{Object.entries(values).map(([k,v])=>k==="Live Attempts"&&onLive?<button key={k} className="ad-box" style={{display:"block",width:"100%"}} onClick={onLive}>{k} ↗<strong>{v}</strong></button>:<div key={k} className="ad-box">{k}<strong>{v}</strong></div>)}</div>}
+export function Preview({q,i=1,n=1}){
+ const [a,set]=useState({});
+ return <div className="study-grid"><QuestionCard question={q} answer={a} onAnswer={set} questionNumber={i} totalQuestions={n} variant={family(q.exam)==="JEE"?"jee":"mhtcet"}/></div>
+}
+export function Audit({item}){return <details><summary>Change history</summary>{item.changes?.length?item.changes.slice().reverse().map((c,i)=><p key={i}>{date(c.at)} · {c.action} · Admin {c.actor}</p>):"No recorded changes"}</details>}
+const blank={exam:"JEE Main",subject:"Physics",chapter:"",topic:"",difficulty:3,type:"MCQ",text:"",A:"",B:"",C:"",D:"",answer:"",explanation:"",points:4,penalty:1};
+const flat=q=>({...Object.fromEntries(Object.keys(blank).map(k=>[k,q[k]??""])),...Object.fromEntries((q.options||[]).map(o=>[o.key,o.text])),answer:q.correctOptionKey??q.numericalAnswer??"",explanation:q.solution?.finalAnswerText||"",diagram:q.diagram,latex:q.latex});
+const convert=(r,state="draft")=>{
+ const q={...r,state,difficulty:Number(r.difficulty),diagram:r.diagram||undefined,latex:String(r.latex)==="true"};
+ for(const k of ["points","penalty"])q[k]=r[k]==null||r[k]===""?undefined:Number(r[k]);
+ if(r.type==="MCQ"){q.options=Array.from("ABCDEFGHIJ").filter(k=>String(r[k]??"").trim()).map(key=>({key,text:String(r[key])}));q.correctOptionKey=String(r.answer||"").trim().toUpperCase()}
+ else q.numericalAnswer=String(r.answer??"").trim()?Number(r.answer):undefined;
+ for(const k of [..."ABCDEFGHIJ","answer"])delete q[k];return q;
 };
-const EXAM_OPTIONS = ["JEE Main (PCM)", "MHT-CET (PCM)", "MHT-CET (PCB)"];
-
-function optionListFromState(optionState) {
-  return ["A", "B", "C", "D"]
-    .map((key) => ({ key, text: optionState[key] || "" }))
-    .filter((o) => o.text.trim().length > 0);
+function download(rows,json=false){
+ const a=document.createElement("a");a.download="questions."+(json?"json":"csv");
+ a.href=URL.createObjectURL(new Blob([json?JSON.stringify(rows):Papa.unparse(rows,{escapeFormulae:true})]));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),500);
 }
-
-export function AdminQuestionsPage() {
-  const { accessToken, user } = useSelector((s) => s.auth);
-
-  const [mode, setMode] = useState("manual"); // manual | ai | upload
-  const [error, setError] = useState("");
-  const [success, setSuccess] = useState("");
-  const [busy, setBusy] = useState(false);
-
-  // -------------------------
-  // Manual Entry (existing)
-  // -------------------------
-  const [exam, setExam] = useState("JEE Main (PCM)");
-  const [subject, setSubject] = useState("Physics");
-  const [chapter, setChapter] = useState(SUBJECT_CHAPTERS.Physics[0]);
-
-  const allowedSubjects = useMemo(() => {
-    const v = String(exam || "").toUpperCase();
-    if (v.includes("MHT-CET") && v.includes("PCB")) return ["Physics", "Chemistry", "Biology"];
-    if (v.includes("MHT-CET") && v.includes("PCM")) return ["Physics", "Chemistry", "Mathematics"];
-    if (v.includes("JEE")) return ["Physics", "Chemistry", "Mathematics"];
-    return Object.keys(SUBJECT_CHAPTERS);
-  }, [exam]);
-
-  const [type, setType] = useState("MCQ"); // MCQ | NUMERICAL
-  const [difficulty, setDifficulty] = useState(3);
-  const [latex, setLatex] = useState(false);
-  const [text, setText] = useState("");
-
-  const [options, setOptions] = useState({ A: "", B: "", C: "", D: "" });
-  const [correctOptionKey, setCorrectOptionKey] = useState("A");
-
-  const [numericalAnswer, setNumericalAnswer] = useState("");
-  const [manualBatch, setManualBatch] = useState([]);
-
-  const payloadPreview = useMemo(() => {
-    const base = {
-      exam,
-      subject,
-      chapter,
-      topic: chapter,
-      subtopic: "",
-      type,
-      difficulty,
-      text,
-      latex
-    };
-
-    if (type === "MCQ") {
-      return {
-        ...base,
-        options: optionListFromState(options),
-        correctOptionKey
-      };
-    }
-
-    return {
-      ...base,
-      numericalAnswer: numericalAnswer === "" ? undefined : Number(numericalAnswer)
-    };
-  }, [exam, subject, chapter, type, difficulty, text, latex, options, correctOptionKey, numericalAnswer]);
-
-  function resetManualQuestionForm() {
-    setText("");
-    setOptions({ A: "", B: "", C: "", D: "" });
-    setNumericalAnswer("");
-    setCorrectOptionKey("A");
-    setLatex(false);
-  }
-
-  function buildManualQuestionPayload() {
-    return {
-      ...payloadPreview,
-      tags: ["admin"],
-      source: "manual",
-      isActive: true
-    };
-  }
-
-  async function onSubmit(e) {
-    e.preventDefault();
-    setError("");
-    setSuccess("");
-    setBusy(true);
-
-    try {
-      if (!accessToken) throw new Error("Not authenticated");
-      if (!String(user?.role || "").toLowerCase().includes("admin")) throw new Error("Admin access required");
-
-      const body = buildManualQuestionPayload();
-
-      const data = await apiFetch("/api/admin/questions", {
-        method: "POST",
-        token: accessToken,
-        body
-      });
-
-      setSuccess(`Question created: ${data.id}`);
-      resetManualQuestionForm();
-    } catch (err) {
-      setError(err.message || "Failed to create question");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  function onAddToBatch() {
-    try {
-      const body = buildManualQuestionPayload();
-      if (!body.text?.trim()) throw new Error("Question text is required");
-      if (body.type === "MCQ") {
-        if (!Array.isArray(body.options) || body.options.length < 2) throw new Error("MCQ requires at least 2 options");
-        if (!body.options.some((o) => o.key === body.correctOptionKey)) throw new Error("Correct option key must exist in options");
-      } else if (body.numericalAnswer == null || Number.isNaN(Number(body.numericalAnswer))) {
-        throw new Error("Numerical answer is required");
-      }
-
-      setManualBatch((prev) => [...prev, body]);
-      setSuccess("Question added to batch queue.");
-      setError("");
-      resetManualQuestionForm();
-    } catch (err) {
-      setError(err.message || "Unable to add question to batch");
-    }
-  }
-
-  async function onSaveManualBatch() {
-    if (!accessToken) return;
-    if (!manualBatch.length) return;
-    setError("");
-    setSuccess("");
-    setBusy(true);
-    try {
-      const data = await apiFetch("/api/admin/questions/bulk", {
-        method: "POST",
-        token: accessToken,
-        body: { questions: manualBatch }
-      });
-      setManualBatch([]);
-      if (data.failedCount > 0) {
-        setError(`${data.failedCount} questions failed. ${data.createdCount} created successfully.`);
-      } else {
-        setSuccess(`${data.createdCount} questions created successfully.`);
-      }
-    } catch (err) {
-      setError(err.message || "Failed to create questions in bulk");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  const [uploadFile, setUploadFile] = useState(null);
-  const [uploadPreview, setUploadPreview] = useState(null);
-  const [uploadBusy, setUploadBusy] = useState(false);
-
-  async function onUploadFileChosen(e) {
-    const f = e.target.files?.[0];
-    setUploadFile(f || null);
-    setUploadPreview(null);
-    setError("");
-    if (!f) return;
-    try {
-      const text = await f.text();
-      const name = (f.name || "").toLowerCase();
-      if (name.endsWith(".json") || f.type.includes("json")) {
-        const data = JSON.parse(text);
-        const rows = Array.isArray(data) ? data : data?.questions;
-        if (!Array.isArray(rows)) throw new Error("JSON must be an array of questions or { questions: [...] }");
-        setUploadPreview({
-          kind: "json",
-          count: rows.length,
-          sample: rows.slice(0, 5)
-        });
-      } else {
-        const lines = text.split(/\r?\n/).filter((l) => l.trim().length);
-        const headers = lines[0] ? lines[0].split(",").map((h) => h.trim().replace(/^"|"$/g, "")) : [];
-        setUploadPreview({
-          kind: "csv",
-          count: Math.max(0, lines.length - 1),
-          headers,
-          sampleLines: lines.slice(1, 6)
-        });
-      }
-    } catch (err) {
-      setError(err.message || "Could not read file for preview");
-      setUploadFile(null);
-    }
-  }
-
-  async function onUploadQuestionsSubmit() {
-    if (!accessToken || !uploadFile) return;
-    setError("");
-    setSuccess("");
-    setUploadBusy(true);
-    try {
-      if (!String(user?.role || "").toLowerCase().includes("admin")) throw new Error("Admin access required");
-      const fd = new FormData();
-      fd.append("file", uploadFile);
-      const data = await apiFetch("/api/admin/questions/bulk-upload", {
-        method: "POST",
-        token: accessToken,
-        body: fd,
-        allowOkFalse: true
-      });
-
-      const inserted = data.insertedCount ?? 0;
-      const rowErr = data.rowErrorCount ?? 0;
-      const insErr = data.insertErrorCount ?? 0;
-      const total = data.totalRows ?? 0;
-      const skipped = data.skippedCount ?? 0;
-      const skippedDupes = data.skippedDuplicates ?? false;
-
-      if (data.ok) {
-        setSuccess(`Uploaded successfully: ${inserted} questions inserted.`);
-        setUploadFile(null);
-        setUploadPreview(null);
-      } else {
-        if (skippedDupes) {
-          setSuccess(`Upload completed with duplicates skipped. (Total: ${total}, Inserted: ${inserted}, Skipped: ${skipped})`);
-        } else if (inserted > 0) {
-          setSuccess(`${inserted} questions inserted (partial success).`);
-        }
-
-        const firstErr = data.rowErrors?.[0]?.message || data.insertErrors?.[0]?.message || data.message;
-        if (rowErr > 0 || insErr > 0) {
-          setError(
-            `Upload finished with issues: ${rowErr} validation errors, ${insErr} DB errors. ${firstErr ? `\nFirst issue: ${firstErr}` : ""}`
-          );
-        } else if (!data.ok && !skippedDupes) {
-          setError(data.message || "Upload failed with unknown error");
-        }
-        
-        if (inserted > 0) {
-          setUploadFile(null);
-          setUploadPreview(null);
-        }
-      }
-    } catch (err) {
-      setError(err.message || "Upload failed");
-    } finally {
-      setUploadBusy(false);
-    }
-  }
-
-  if (!accessToken) return null;
-
-  return (
-    <div className="space-y-6">
-
-
-      <div className="flex bg-white rounded-xl shadow-sm p-1 gap-1 border border-secondary-100 max-w-fit mb-6">
-        <button type="button" className={`px-6 py-2.5 text-sm rounded-lg font-medium transition-all ${mode === "manual" ? "bg-blue-600 text-white shadow" : "text-gray-600 hover:bg-gray-50"}`} onClick={() => setMode("manual")}>
-          Manual Entry
-        </button>
-        <button type="button" className={`px-6 py-2.5 text-sm rounded-lg font-medium transition-all ${mode === "upload" ? "bg-blue-600 text-white shadow" : "text-gray-600 hover:bg-gray-50"}`} onClick={() => setMode("upload")}>
-          Upload Questions
-        </button>
-      </div>
-
-      {mode === "upload" ? (
-        <div className="bg-white rounded-2xl shadow-sm border border-secondary-100 p-8 mb-6">
-<div className="max-w-4xl mx-auto">
-            <h2 className="text-xl font-bold text-secondary-900 mb-1">Bulk upload (CSV / JSON)</h2>
-            
-            {error ? <Alert variant="error" className="mb-4" dismissible onDismiss={() => setError("")}>{error}</Alert> : null}
-            {success ? <Alert variant="success" className="mb-4" dismissible onDismiss={() => setSuccess("")}>{success}</Alert> : null}
-
-            <p className="text-sm text-secondary-600 mb-4">
-              Required fields per row: <strong>questionText</strong> (or text), <strong>options</strong> (JSON array of {"{key,text}"} or columns{" "}
-              <strong>optionA</strong>…<strong>optionD</strong>), <strong>correctAnswer</strong> (option key), <strong>subject</strong>,{" "}
-              <strong>chapter</strong>, <strong>difficulty</strong> (1–5 or easy/medium/hard), <strong>exam</strong> (e.g. JEE Main (PCM)).
-            </p>
-
-            <div className="space-y-6">
-              <div className="border-2 border-dashed border-secondary-300 rounded-xl p-10 flex flex-col items-center justify-center bg-secondary-50 hover:bg-secondary-100 transition-colors cursor-pointer relative">
-                <div className="text-4xl mb-3">📁</div>
-                <div className="text-secondary-900 font-medium mb-1">Upload CSV or JSON file</div>
-                <div className="text-xs text-secondary-500 max-w-sm text-center">Drag and drop your file here or click to browse</div>
-                <input
-                  type="file"
-                  accept=".csv,.json,text/csv,application/json"
-                  className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
-                  onChange={onUploadFileChosen}
-                />
-                {uploadFile && <div className="mt-4 text-sm font-semibold text-blue-600 bg-blue-50 px-3 py-1 rounded-full">{uploadFile.name}</div>}
-              </div>
-
-              {uploadPreview ? (
-                <div className="rounded-lg border border-secondary-200 bg-secondary-50 p-4 text-sm">
-                  <div className="font-semibold text-secondary-900 mb-2">
-                    Preview — {uploadPreview.count} row{uploadPreview.count === 1 ? "" : "s"} detected ({uploadPreview.kind})
-                  </div>
-                  {uploadPreview.kind === "json" ? (
-                    <ul className="list-disc pl-5 space-y-1 text-secondary-800">
-                      {uploadPreview.sample.map((row, i) => (
-                        <li key={i}>
-                          <span className="text-secondary-600">#{i + 1}</span>{" "}
-                          {(row.questionText || row.text || "").slice(0, 120)}
-                          {(row.questionText || row.text || "").length > 120 ? "…" : ""}
-                        </li>
-                      ))}
-                    </ul>
-                  ) : (
-                    <div className="space-y-2">
-                      <div className="text-xs text-secondary-600">Headers: {uploadPreview.headers.join(", ")}</div>
-                      <pre className="text-xs overflow-x-auto whitespace-pre-wrap font-mono bg-white border border-secondary-200 rounded p-2 max-h-40">
-                        {uploadPreview.sampleLines.join("\n")}
-                      </pre>
-                    </div>
-                  )}
-                </div>
-              ) : null}
-
-              <div className="flex flex-wrap gap-3">
-                <Button
-                  type="button"
-                  variant="primary"
-                  disabled={uploadBusy || !uploadFile}
-                  isLoading={uploadBusy}
-                  onClick={onUploadQuestionsSubmit}
-                >
-                  {uploadBusy ? "Uploading…" : "Upload to database"}
-                </Button>
-              </div>
-            </div>
-          </div>
-        </div>
-      ) : null}
-
-      {mode === "manual" ? (
-        <div className="bg-white rounded-2xl shadow-sm border border-secondary-100 p-8 mb-6">
-<div className="max-w-4xl mx-auto">
-            <h2 className="text-xl font-bold text-secondary-900 mb-1">Create Question</h2>
-            {error ? <Alert variant="error" className="mb-4" dismissible onDismiss={() => setError("")}>{error}</Alert> : null}
-            {success ? <Alert variant="success" className="mb-4" dismissible onDismiss={() => setSuccess("")}>{success}</Alert> : null}
-
-            <p className="text-sm text-secondary-600 mb-2">Admins can add MCQ or Numerical questions in real time.</p>
-            <div className="rounded-md border border-secondary-200 bg-secondary-50 p-3 text-xs text-secondary-700 mb-5">
-              <strong>Simple use:</strong> fill one question and click <strong>Create Question</strong>.<br />
-              <strong>Batch use:</strong> click <strong>Queue Question</strong> for each question, then <strong>Save All Queued</strong> once.
-            </div>
-
-            <form onSubmit={onSubmit} className="space-y-6">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                <label className="block text-sm font-medium text-secondary-900">
-                  Exam
-                  <select
-                    value={exam}
-                    onChange={(e) => {
-                      const nextExam = e.target.value;
-                      setExam(nextExam);
-                      // Ensure subject stays valid for the selected exam (PCM vs PCB).
-                      const v = String(nextExam || "").toUpperCase();
-                      const nextAllowed =
-                        v.includes("MHT-CET") && v.includes("PCB")
-                          ? ["Physics", "Chemistry", "Biology"]
-                          : ["Physics", "Chemistry", "Mathematics"];
-                      if (!nextAllowed.includes(subject)) {
-                        const fallback = nextAllowed[0];
-                        setSubject(fallback);
-                        const list = SUBJECT_CHAPTERS[fallback];
-                        if (list?.length) setChapter(list[0]);
-                      }
-                    }}
-                    className="block w-full mt-2 rounded-lg border-secondary-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 sm:text-sm p-3 border"
-                    required
-                  >
-                    {EXAM_OPTIONS.map((opt) => (
-                      <option key={opt} value={opt}>
-                        {opt}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="block text-sm font-medium text-secondary-900">
-                  Difficulty (1-5)
-                  <input
-                    type="number"
-                    min={1}
-                    max={5}
-                    value={difficulty}
-                    onChange={(e) => setDifficulty(Number(e.target.value))}
-                    className="block w-full mt-2 rounded-lg border-secondary-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 sm:text-sm p-3 border"
-                    required
-                  />
-                </label>
-
-                <label className="block text-sm font-medium text-secondary-900">
-                  Subject
-                  <select
-                    value={subject}
-                    onChange={(e) => {
-                      const next = e.target.value;
-                      setSubject(next);
-                      const list = SUBJECT_CHAPTERS[next];
-                      if (list?.length) setChapter(list[0]);
-                    }}
-                    className="block w-full mt-2 rounded-lg border-secondary-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 sm:text-sm p-3 border"
-                    required
-                  >
-                    {allowedSubjects.map((s) => (
-                      <option key={s} value={s}>
-                        {s}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="block text-sm font-medium text-secondary-900">
-                  Chapter
-                  <select
-                    value={chapter}
-                    onChange={(e) => setChapter(e.target.value)}
-                    className="block w-full mt-2 rounded-lg border-secondary-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 sm:text-sm p-3 border"
-                    required
-                  >
-                    {(SUBJECT_CHAPTERS[subject] || []).map((c) => (
-                      <option key={c} value={c}>
-                        {c}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                <label className="block text-sm font-medium text-secondary-900">
-                  Question Type
-                  <select value={type} onChange={(e) => setType(e.target.value)} className="block w-full mt-2 rounded-lg border-secondary-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 sm:text-sm p-3 border">
-                    <option value="MCQ">MCQ</option>
-                    <option value="NUMERICAL">NUMERICAL</option>
-                  </select>
-                </label>
-
-                <label className="block text-sm font-medium text-secondary-900">
-                  Latex?
-                  <div className="flex items-center gap-3 mt-1">
-                    <input type="checkbox" checked={latex} onChange={(e) => setLatex(e.target.checked)} />
-                    <span className="text-sm text-secondary-700">Render statement as LaTeX</span>
-                  </div>
-                </label>
-              </div>
-
-              <label className="block text-sm font-medium text-secondary-900">
-                Question Text
-                <textarea value={text} onChange={(e) => setText(e.target.value)} className="w-full mt-1 min-h-[140px] block w-full mt-2 rounded-lg border-secondary-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 sm:text-sm p-3 border" required />
-              </label>
-
-              {type === "MCQ" ? (
-                <div className="space-y-5">
-                  <div className="flex items-center justify-between gap-4">
-                    <div className="text-sm font-semibold text-secondary-900">Options (A-D)</div>
-                    <div className="text-xs text-secondary-600">At least 2 options required</div>
-                  </div>
-
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                    {["A", "B", "C", "D"].map((k) => (
-                      <label key={k} className="block text-sm font-medium text-secondary-900">
-                        {k}
-                        <input
-                          value={options[k]}
-                          onChange={(e) => setOptions((prev) => ({ ...prev, [k]: e.target.value }))}
-                          className="block w-full mt-2 rounded-lg border-secondary-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 sm:text-sm p-3 border"
-                          required={k === correctOptionKey}
-                        />
-                      </label>
-                    ))}
-                  </div>
-
-                  <label className="block text-sm font-medium text-secondary-900">
-                    Correct Option Key
-                    <select value={correctOptionKey} onChange={(e) => setCorrectOptionKey(e.target.value)} className="block w-full mt-2 rounded-lg border-secondary-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 sm:text-sm p-3 border">
-                      <option value="A">A</option>
-                      <option value="B">B</option>
-                      <option value="C">C</option>
-                      <option value="D">D</option>
-                    </select>
-                  </label>
-                </div>
-              ) : (
-                <label className="block text-sm font-medium text-secondary-900">
-                  Numerical Answer
-                  <input
-                    type="number"
-                    value={numericalAnswer}
-                    onChange={(e) => setNumericalAnswer(e.target.value)}
-                    className="block w-full mt-2 rounded-lg border-secondary-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 sm:text-sm p-3 border"
-                    required
-                    step="any"
-                  />
-                </label>
-              )}
-
-              <div className="pt-2 flex flex-wrap gap-3">
-                <Button type="submit" variant="primary" disabled={busy} isLoading={busy}>
-                  {busy ? "Creating..." : "Create Question"}
-                </Button>
-                <Button type="button" variant="outline" disabled={busy} onClick={onAddToBatch}>
-                  Queue Question
-                </Button>
-                <Button
-                  type="button"
-                  variant="primary"
-                  disabled={busy || !manualBatch.length}
-                  isLoading={busy && !!manualBatch.length}
-                  onClick={onSaveManualBatch}
-                >
-                  Save All Queued ({manualBatch.length})
-                </Button>
-              </div>
-
-              {manualBatch.length ? (
-                <div className="rounded-md border border-secondary-200 p-3">
-                  <div className="text-sm font-semibold text-secondary-900 mb-2">Queued Questions ({manualBatch.length})</div>
-                  <div className="space-y-2 max-h-56 overflow-auto pr-1">
-                    {manualBatch.map((q, idx) => (
-                      <div key={`${idx}`} className="flex items-start justify-between gap-3 rounded border border-secondary-200 p-2">
-                        <div>
-                          <div className="text-xs text-secondary-700">{q.subject} • {q.topic} • {q.type}</div>
-                          <div className="text-sm text-secondary-900">{q.text}</div>
-                        </div>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          onClick={() => setManualBatch((prev) => prev.filter((_item, i) => i !== idx))}
-                        >
-                          Remove
-                        </Button>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              ) : null}
-
-              <details className="text-xs text-secondary-600 pt-2">
-                <summary className="cursor-pointer">Advanced: payload preview</summary>
-                <div className="pt-1 break-all">
-                  <span className="font-mono">{JSON.stringify(payloadPreview)}</span>
-                </div>
-              </details>
-            </form>
-          </div>
-        </div>
-      ) : null}
-    </div>
-  );
+function level(q){return q.difficulty<3?"Easy":q.difficulty===3?"Medium":"Hard"}
+function analysis(q){
+ const s=q.stats,wrong=Object.entries(s.choices).filter(([k])=>k!==String(q.correctOptionKey??q.numericalAnswer)).sort((a,b)=>b[1]-a[1])[0];
+ return s.n<5?"Insufficient answers":s.hits/s.n<.2||wrong?.[1]/s.n>=.6?"Review":s.hits/s.n>=.75?"Easy":s.hits/s.n>=.45?"Medium":"Hard";
 }
-
-export default AdminQuestionsPage;
+export function AdminQuestionsPage({initialMode}){
+ const {data,msg,busy,notice,call,load,run}=useStudio("bank");
+ const [tab,go]=useState(initialMode==="upload"?"Import":"Library"),[f,filter]=useState({}),[page,num]=useState(0),[ids,select]=useState([]),[item,edit]=useState(),[r,set]=useState(blank),[batch,preview]=useState(),[bulk,change]=useState("difficulty"),[value,input]=useState("");
+ const qs=data?.items||[],chosen=qs.filter(q=>ids.includes(q._id));
+ function open(q){edit(q);set(q?flat(q):blank);go("Editor");notice("")}
+ const update=(k,v)=>set({...r,[k]:v});
+ const field=(k,type="text")=><label key={k}>{k}<input type={type} value={r[k]??""} onChange={e=>update(k,e.target.value)}/></label>;
+ const pick=(k,values)=><Pick label={k} values={unique([...values,r[k]])} value={r[k]} set={v=>update(k,v)}/>;
+ function reset(){filter({});num(0);select([])}
+ async function save(body,method){const out=await call("bank",body,method);notice(out.copy?"New revision saved. Linked papers retain the original.":out.saved+" saved");reset();preview(null);go("Library");await load()}
+ function patch(patch){if(ids.length&&confirm("Apply to "+ids.length+" questions?"))run(()=>save({ids,patch},"PATCH"))}
+ async function parse(file){
+   preview(null);if(!file)return;
+   let rows;
+   if(/\.xlsx$/i.test(file.name)){const [keys,...lines]=await (await import("read-excel-file")).default(file);rows=lines.map(row=>Object.fromEntries(keys.map((k,i)=>[k,String(row[i]??"")])))}
+   else if(/\.json$/i.test(file.name))rows=JSON.parse(await file.text());
+   else {const out=Papa.parse(await file.text(),{header:true,skipEmptyLines:"greedy"});if(out.errors.length)throw Error(out.errors[0].message);rows=out.data}
+   const list=rows.map(v=>convert(v.options?flat(v):v));
+   const {errors}=await call("bank",{rows:list,preview:true});preview({list,errors})
+ }
+ const keys={exam:q=>family(q.exam),subject:q=>subject(q.subject),chapter:q=>q.chapter,topic:q=>q.topic,type:q=>q.type,difficulty:level,state:q=>q.state,usage:q=>q.stats.tests.length?"Used":"Unused",assessment:analysis};
+ function apply(k,v){filter({...f,[k]:v});num(0)}
+ const rows=qs.filter(q=>Object.entries(keys).every(([k,fn])=>!f[k]||fn(q)===f[k])&&(!f.search||(q.text+q._id).toLowerCase().includes(f.search.toLowerCase()))&&(!f.date||q.createdAt?.slice(0,10)===f.date));
+ if(f.sort==="Oldest")rows.reverse();if(f.sort==="Difficulty")rows.sort((a,b)=>b.difficulty-a.difficulty);if(f.sort==="Most answered")rows.sort((a,b)=>b.stats.n-a.stats.n);
+ const slice=rows.slice(page*15,page*15+15);
+ return <div className="sm studio">
+ <div className="ad-line"><h1>Question Bank</h1><button className="ad-create" onClick={()=>open()}>＋ Add question</button></div>
+ <div className="sm-controls sm-tabs">{["Library","Import","Analytics","Archived"].map(t=><button key={t} aria-pressed={tab===t} onClick={()=>{reset();go(t);notice("");if(t==="Archived")filter({state:"archived"})}}>{t}</button>)}</div>
+ {msg&&<p role="status">{msg}</p>}{busy&&"Working…"}
+ {!data?<button onClick={load}>{msg?"Retry":"Loading…"}</button>:tab==="Editor"?<div className="st-split"><section className="ad-box">
+ <h2>{item?"Edit question":"New question"}</h2>{!!item?.stats.tests.length&&<p>Saving creates a revision. Existing papers stay unchanged.</p>}
+ <div className="sm-controls">{pick("exam",["JEE Main","MHT-CET"])}{pick("subject",["Physics","Chemistry","Mathematics","Biology"])}{field("chapter")}{field("topic")}{pick("type",["MCQ","NUMERICAL"])}{field("difficulty","number")}</div>
+ <label>Question · **bold**, _italic_, $LaTeX$<textarea rows="5" value={r.text} onChange={e=>update("text",e.target.value)}/></label>
+ <input type="file" accept="image/png,image/jpeg,image/webp" onChange={e=>{const file=e.target.files[0];if(!file)return;if(file.size>370000)return notice("Choose a diagram under 370 KB");const reader=new FileReader();reader.onload=()=>update("diagram",reader.result);reader.readAsDataURL(file)}}/>
+ {r.diagram&&<button onClick={()=>update("diagram","")}>Remove diagram</button>}
+ <div className="sm-controls">{r.type==="MCQ"&&Array.from("ABCDEFGHIJ").filter(k=>k in r).map(k=>field(k))}{field("answer")}{field("points","number")}{field("penalty","number")}</div>
+ <label>Explanation<textarea value={r.explanation} onChange={e=>update("explanation",e.target.value)}/></label>
+ <div className="sm-controls">{["draft","published"].map(state=><button key={state} disabled={busy} className="ad-create" onClick={()=>run(()=>save({rows:[convert(r,state)],edit:item?._id,revision:item?.updatedAt||""}))}>{state==="draft"?"Save draft":"Publish"}</button>)}</div>
+ {item&&<Audit item={item}/>}</section><section className="ad-box"><h2>Student preview</h2><Preview key={item?._id} q={convert(r)}/></section></div>
+ :tab==="Import"?<section className="ad-box"><h2>Import questions</h2><p>CSV, XLSX or JSON · up to 500 rows per batch, under 1 MB. Imported questions start as drafts.</p>
+ <div className="sm-controls"><button onClick={()=>download([blank])}>CSV template</button><button onClick={()=>download([blank],true)}>JSON template</button><input type="file" accept=".csv,.xlsx,.json" onChange={e=>{const file=e.target.files[0];run(()=>parse(file))}}/></div>
+ {batch&&<><button disabled={busy||!!batch.errors.length} className="ad-create" onClick={()=>run(()=>save({rows:batch.list}))}>Import {batch.list.length} drafts</button>{batch.list.map((q,i)=><p key={i}>{i+1} · {q.text} · {batch.errors.find(e=>e.row===i+1)?.message||"Ready"}</p>)}</>}</section>
+ :<><Cards values={{Total:qs.length,...Object.fromEntries(["exam","subject","difficulty","type","usage"].flatMap(k=>unique(qs.map(keys[k])).map(v=>[v,qs.filter(q=>keys[k](q)===v).length])))}}/>
+ <section className="ad-box"><div className="sm-controls"><input placeholder="Question or ID" value={f.search||""} onChange={e=>apply("search",e.target.value)}/>{Object.entries(keys).map(([k,fn])=><Pick key={k} label={k} values={unique(qs.map(fn))} value={f[k]} all set={v=>apply(k,v)}/>)}<label>Added<input type="date" value={f.date||""} onChange={e=>apply("date",e.target.value)}/></label><Pick label="Sort" values={["Newest","Oldest","Difficulty","Most answered"]} value={f.sort} set={v=>apply("sort",v)}/><button onClick={reset}>Reset</button></div>
+ <div className="sm-controls"><button onClick={()=>select(rows.map(q=>q._id))}>Select all {rows.length}</button><button onClick={()=>select([])}>Clear {ids.length}</button>
+ {!!ids.length&&<>{["published","archived"].map(state=><button disabled={busy} key={state} onClick={()=>patch({state})}>{state==="published"?"Publish / restore":"Archive"}</button>)}<button onClick={()=>download(chosen.map(flat),true)}>Export JSON</button><button onClick={()=>download(chosen.map(flat))}>Export CSV</button><Pick label="Bulk edit" values={["difficulty","subject","chapter"]} value={bulk} set={change}/><input placeholder="New value" value={value} onChange={e=>input(e.target.value)}/><button disabled={busy} onClick={()=>patch({[bulk]:bulk==="difficulty"?Number(value):value})}>Apply</button></>}</div>
+ {slice.map(q=>{const s=q.stats;return <article key={q._id}><div className="ad-line"><label><input type="checkbox" checked={ids.includes(q._id)} onChange={e=>select(e.target.checked?[...ids,q._id]:ids.filter(k=>k!==q._id))}/> {q.exam} · {q.subject} / {q.chapter} · {level(q)} · {q.state}</label><button onClick={()=>open(q)}>Edit</button></div>
+ <strong>{q.text}</strong><details open={tab==="Analytics"}><summary>{s.seen} appearances · {s.n} answers · {pct(s.hits,s.n)} accuracy · {analysis(q)}</summary>
+ <p>{q._id} · {pct(s.seen-s.n,s.seen)} skipped · {s.n?(s.ms/s.n/1000).toFixed(1)+" s":"—"} average · {Object.entries(s.choices).map(([k,n])=>k+" × "+n).join(" · ")}</p>
+ <p>Tests · {s.tests.join(", ")||"Unused"}</p></details></article>})}
+ <div className="sm-controls"><button disabled={!page} onClick={()=>num(page-1)}>Previous</button>{rows.length} matches · Page {page+1}<button disabled={(page+1)*15>=rows.length} onClick={()=>num(page+1)}>Next</button></div></section></>}
+ </div>
+}
 

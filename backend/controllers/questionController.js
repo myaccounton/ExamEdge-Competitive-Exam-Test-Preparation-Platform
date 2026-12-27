@@ -6,7 +6,7 @@ import { badRequest, notFound } from "../middleware/errorHandler.js";
 import { buildQuestionDocsFromRows, parseCsvBuffer, parseJsonBuffer } from "../services/bulkQuestionImport.js";
 
 const PUBLIC_SELECT =
-  "exam subject chapter topic subtopic type difficulty text latex statement options tags source year isActive createdAt";
+  "exam subject chapter topic subtopic type difficulty diagram points penalty text latex statement options tags source year isActive createdAt";
 
 const StatementBlockSchema = z.object({
   kind: z.enum(["TEXT", "LATEX"]),

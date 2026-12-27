@@ -82,3 +82,9 @@ Private calls use X-Service-Key. The Express layer returns 401 for missing authe
 The student dashboard requests scope=full. The only two forecast slots are JEE Main and MHT-CET. Within each family only the most recently completed eligible format is displayed. Training histories remain separate by format. Full mocks require at least 180 minutes, Physics and Chemistry plus Mathematics (Biology for PCB), no personalized attempt marker and no filtered or practice label in the template name. Other attempts appear in subject-wise practice analytics only. Subject percentages use answered questions in the latest 40 completed attempts. The unscoped analytics endpoint retains its previous behavior for compatibility.
 
 The original report is a historical audit. After this scope change 13 standard full mocks remain and three practice papers are excluded. See reports/full-mock-eligibility.json.
+
+## Experimental mode
+
+Analytics → Next mock score defaults to Production. Choose Experimental to run the synthetic models on your own three or more recent comparable full mocks. Estimates are demonstrations only, with no real-world validation or confidence interval. They are never saved or used for production evaluation. Switching modes does not change training or production release gates.
+
+The student-only POST /api/predictions/experimental uses the authenticated identity and calls private POST /experimental/{student}. It reads artifacts/synthetic/latest.json and the matching Joblib bundle. Run ml/.venv/Scripts/python ml/train.py --synthetic after a fresh checkout. Only the configured 180-minute PCM formats are supported (JEE 24/21/21, +4/−1 and MHT-CET 50/50/50, +1/0). Missing or mismatched models and incompatible histories do not receive a numerical estimate.

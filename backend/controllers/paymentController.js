@@ -1,170 +1,95 @@
-import crypto from "crypto";
-import { razorpayInstance, isRazorpayTestKey } from "../utils/razorpay.js";
+import crypto from "node:crypto";
+import { z } from "zod";
+import { gateway, paymentMode } from "../utils/razorpay.js";
 import { User } from "../models/User.js";
-import { Payment } from "../models/Payment.js";
+import { Payment, PaymentOrder } from "../models/Payment.js";
+import { Test } from "../models/Test.js";
+import { availableTests } from "../services/testEngineService.js";
+import { HttpError, badRequest, notFound } from "../middleware/errorHandler.js";
 
-/** Prices in whole INR; Razorpay orders require amount in paise (INR × 100) */
-const PRICE_SINGLE_INR = 99;
-const PRICE_FULL_INR = 299;
+const prices={single:9900,full:29900};
+const purchase=z.object({
+  type:z.enum(["single","full"]),
+  testId:z.string().regex(/^[a-f0-9]{24}$/i).nullish()
+});
+const verify=z.object({
+  razorpay_order_id:z.string().regex(/^order_[a-zA-Z0-9]+$/).max(100),
+  razorpay_payment_id:z.string().regex(/^pay_[a-zA-Z0-9]+$/).max(100),
+  razorpay_signature:z.string().regex(/^[a-f0-9]{64}$/i),
+  type:purchase.shape.type.optional(),testId:purchase.shape.testId
+});
+const conflict=()=>new HttpError(409,"Payment information does not match the saved order.","ORDER_CONFLICT");
 
-function rupeesToPaise(rupees) {
-  return Math.round(Number(rupees) * 100);
+export function checkoutEnabled(req,res,next){
+  res.set("Cache-Control","no-store");
+  if(paymentMode()==="off")return next(new HttpError(503,"Payments are currently disabled.","PAYMENTS_DISABLED"));
+  next();
 }
-
-export const getKey = (req, res) => {
-  const key = process.env.RAZORPAY_KEY_ID || "";
-  const mode = key.startsWith("rzp_test_") ? "test" : key.startsWith("rzp_live_") ? "live" : "unknown";
-  res.status(200).json({
-    success: true,
-    key,
-    mode,
-    currency: "INR"
-  });
-};
-
-export const createOrder = async (req, res, next) => {
-  try {
-    const { type, testId } = req.body;
-    let amountPaise;
-
-    if (type === "single") {
-      amountPaise = rupeesToPaise(PRICE_SINGLE_INR);
-    } else if (type === "full") {
-      amountPaise = rupeesToPaise(PRICE_FULL_INR);
-    } else {
-      return res.status(400).json({ success: false, message: "Invalid type" });
-    }
-
-    const keyId = process.env.RAZORPAY_KEY_ID || "";
-    const keySecret = process.env.RAZORPAY_KEY_SECRET || "";
-    if (!keyId || !keySecret) {
-      // eslint-disable-next-line no-console
-      console.error("[Razorpay] createOrder: missing RAZORPAY_KEY_ID or RAZORPAY_KEY_SECRET in environment");
-      return res.status(500).json({ success: false, message: "Razorpay is not configured on the server" });
-    }
-
-    if (!keyId.startsWith("rzp_test_") && process.env.NODE_ENV !== "production") {
-      // eslint-disable-next-line no-console
-      console.warn("[Razorpay] createOrder: expected rzp_test_* key in development for test checkout.");
-    }
-
-    const receipt = `r_${Date.now()}`;
-    const options = {
-      amount: amountPaise,
-      currency: "INR",
-      receipt,
-      payment_capture: 1,
-      notes: {
-        source: "examedge",
-        ptype: String(type),
-        tid: testId ? String(testId) : "na"
-      }
-    };
-
-
-    const order = await razorpayInstance.orders.create(options);
-
-    if (!order?.id) {
-      // eslint-disable-next-line no-console
-      console.error("[Razorpay] createOrder: missing order id");
-      return res.status(500).json({ success: false, message: "Order creation failed" });
-    }
-
-
-    res.status(201).json({
-      success: true,
-      ok: true,
-      key: keyId,
-      order: {
-        id: order.id,
-        amount: order.amount,
-        currency: order.currency || "INR"
-      },
-      order_id: order.id,
-      amount: order.amount,
-      currency: order.currency || "INR",
-      key_id: keyId,
-      type,
-      testId: testId || null,
-      mode: isRazorpayTestKey() ? "test" : "live"
-    });
-  } catch (error) {
-    // eslint-disable-next-line no-console
-    console.error("[Razorpay] Payment Order Creation Error:", error?.name, error?.statusCode);
-    res.status(500).json({
-      success: false,
-      message: "Unable to create payment order"
-    });
+export function getKey(req,res){
+  res.json({success:true,key:process.env.RAZORPAY_KEY_ID,mode:paymentMode(),currency:"INR"});
+}
+async function provider(fn){
+  try{return await fn()}catch{
+    throw new HttpError(502,"The payment provider is unavailable. Please retry verification.","PAYMENT_PROVIDER");
   }
-};
-
-export const verifyPayment = async (req, res, next) => {
-  try {
-    const { razorpay_order_id, razorpay_payment_id, razorpay_signature, type, testId } = req.body;
-
-
-    const secret = process.env.RAZORPAY_KEY_SECRET;
-    if (!secret) {
-      // eslint-disable-next-line no-console
-      console.error("[Razorpay] verifyPayment: RAZORPAY_KEY_SECRET is not set");
-      return res.status(500).json({ success: false, message: "Payment configuration error" });
+}
+export function paymentHandlers(client=gateway){
+ async function createOrder(req,res,next){
+  try{
+    const {type,testId}=purchase.parse(req.body);
+    if((type==="single")!==Boolean(testId))throw badRequest("Choose a single test or full access");
+    if(req.user.isPremium)throw new HttpError(409,"Premium access is already active");
+    if(testId){
+      if(!await Test.exists({_id:testId,...availableTests(),access:{$ne:"free"}}))throw badRequest("Test unavailable for purchase");
+      if(req.user.purchasedTests?.some(id=>String(id)===testId.toLowerCase()))throw new HttpError(409,"Already purchased");
     }
-
-    if (!razorpay_order_id || !razorpay_payment_id || !razorpay_signature) {
-      return res.status(400).json({ success: false, message: "Missing payment verification fields" });
-    }
-
-    const body = razorpay_order_id + "|" + razorpay_payment_id;
-    const expectedSignature = crypto.createHmac("sha256", secret).update(body.toString()).digest("hex");
-
-    if (expectedSignature !== razorpay_signature) {
-      // eslint-disable-next-line no-console
-      console.error("[Razorpay] verifyPayment: signature mismatch");
-      return res.status(400).json({
-        success: false,
-        message: "Invalid signature"
-      });
-    }
-
-    const user = await User.findById(req.user.id);
-    if (!user) {
-      return res.status(404).json({ success: false, message: "User not found" });
-    }
-
-    const amountPaise = type === "single" ? rupeesToPaise(PRICE_SINGLE_INR) : rupeesToPaise(PRICE_FULL_INR);
-
-    if (type === "single") {
-      if (testId && !user.purchasedTests.some((id) => id.toString() === testId.toString())) {
-        user.purchasedTests.push(testId);
+    const amount=prices[type],currency="INR",mode=paymentMode();
+    const order=await provider(()=>client().orders.create({
+      amount,currency,receipt:crypto.randomUUID(),notes:{source:"examedge",ptype:type,tid:testId||"na"}
+    }));
+    if(!/^order_[a-zA-Z0-9]+$/.test(order?.id||"")||Number(order.amount)!==amount||order.currency!==currency)throw conflict();
+    await PaymentOrder.create({_id:order.id,userId:req.user.id,type,testId:testId||undefined,amount,currency,mode});
+    const key=process.env.RAZORPAY_KEY_ID;
+    res.status(201).json({success:true,ok:true,key,key_id:key,order:{id:order.id,amount,currency},
+      order_id:order.id,amount,currency,type,testId:testId||null,mode});
+  }catch(e){next(e)}
+ }
+ async function verifyPayment(req,res,next){
+  try{
+    const input=verify.parse(req.body);
+    const paymentId=input.razorpay_payment_id;
+    const order=await PaymentOrder.findOne({_id:input.razorpay_order_id,userId:req.user.id,mode:paymentMode()}).lean();
+    if(!order)throw notFound("Payment order unavailable");
+    if((input.type&&input.type!==order.type)||(input.testId&&input.testId.toLowerCase()!==String(order.testId)))throw conflict();
+    const signature=crypto.createHmac("sha256",process.env.RAZORPAY_KEY_SECRET)
+      .update(order._id+"|"+paymentId).digest();
+    if(!crypto.timingSafeEqual(signature,Buffer.from(input.razorpay_signature,"hex")))throw badRequest("Invalid payment signature");
+    if(order.paymentId&&order.paymentId!==paymentId)throw conflict();
+    if(!order.fulfilledAt){
+      const paid=await provider(()=>client().payments.fetch(paymentId));
+      if(paid?.id!==paymentId||paid.order_id!==order._id||Number(paid.amount)!==order.amount||paid.currency!==order.currency)throw conflict();
+      if(paid.status!=="captured"||paid.captured!==true||Number(paid.amount_refunded||0)>0)
+        throw new HttpError(409,"Payment is not fully captured. Please check the transaction before retrying.","PAYMENT_NOT_CAPTURED");
+      // Each write can be retried after an interruption, including on standalone MongoDB.
+      const claim=await PaymentOrder.updateOne({_id:order._id,$or:[{paymentId:null},{paymentId}]},{$set:{paymentId}});
+      if(!claim.matchedCount)throw conflict();
+      const record={orderId:order._id,paymentId,userId:order.userId,type:order.type,amount:order.amount,status:"success"};
+      if(order.testId)record.testId=order.testId;
+      try{
+        await Payment.updateOne({orderId:order._id,paymentId},{$setOnInsert:record},{upsert:true,runValidators:true});
+      }catch(e){
+        if(e.code!==11000||!await Payment.exists(record))throw e;
       }
-    } else if (type === "full") {
-      user.isPremium = true;
+      const grant=order.type==="single"?{$addToSet:{purchasedTests:order.testId}}:{$set:{isPremium:true}};
+      const result=await User.updateOne({_id:order.userId,role:"student",banned:{$ne:true}},grant);
+      if(!result.matchedCount)throw notFound("Student account unavailable");
+      await PaymentOrder.updateOne({_id:order._id,paymentId,fulfilledAt:null},{$set:{fulfilledAt:new Date()}});
     }
-
-    await user.save();
-
-    const payment = new Payment({
-      userId: req.user.id,
-      orderId: razorpay_order_id,
-      paymentId: razorpay_payment_id,
-      amount: amountPaise,
-      type,
-      testId: type === "single" ? testId : undefined,
-      status: "success"
-    });
-    await payment.save();
-
-
-    res.status(200).json({
-      success: true,
-      ok: true,
-      message: "Payment verified successfully",
-      isPremium: user.isPremium,
-      purchasedTests: user.purchasedTests
-    });
-  } catch (error) {
-    // eslint-disable-next-line no-console
-    console.error("[Razorpay] Payment Verification Error:", error?.name, error?.statusCode);
-    res.status(500).json({ success: false, message: "Internal Server Error" });
-  }
-};
+    const user=await User.findById(order.userId).select("isPremium manualPremium purchasedTests");
+    if(!user)throw notFound("Student account unavailable");
+    res.json({success:true,ok:true,message:"Payment verified successfully",isPremium:user.isPremium,purchasedTests:user.purchasedTests});
+  }catch(e){next(e)}
+ }
+ return {createOrder,verifyPayment};
+}
+export const {createOrder,verifyPayment}=paymentHandlers();

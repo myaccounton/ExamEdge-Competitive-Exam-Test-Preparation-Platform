@@ -8,3 +8,16 @@ ml/artifacts/
 ml/__pycache__/
 ml/.service-key
 ml/*.log
+.env.*
+!.env.example
+*.archive
+*.archive.gz
+*.bson
+backups/
+*.pem
+*.key
+*.pfx
+*.log
+*.pid
+.venv/
+__pycache__/

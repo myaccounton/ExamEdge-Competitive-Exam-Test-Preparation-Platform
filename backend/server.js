@@ -1,8 +1,12 @@
 import dotenv from "dotenv";
 import http from "http";
+import {validateEnvironment} from "./config/production.js";
+import {prepareDatabase} from "./config/prepareDatabase.js";
+import {connectMongo} from "./config/database.js";
 import { connectMongoWithRetry } from "./config/database.js";
 
-dotenv.config({ path: new URL("./.env", import.meta.url) });
+if(process.env.NODE_ENV!=="production")dotenv.config({path:new URL("./.env",import.meta.url)});
+validateEnvironment(process.env);
 
 const { app } = await import("./app.js");
 
@@ -20,7 +24,15 @@ if (!process.env.JWT_ACCESS_SECRET || !process.env.JWT_REFRESH_SECRET) {
   process.exit(1);
 }
 
-connectMongoWithRetry(MONGO_URI);
+if(process.env.NODE_ENV==="production"){
+  try{
+    await connectMongo(MONGO_URI);
+    await prepareDatabase();
+  }catch(error){
+    console.error("Production database preflight failed",error.name,error.code||"",error.message?.startsWith("Demo accounts")?"Demo accounts found":"Check connectivity, credentials, duplicates and indexes");
+    process.exit(1);
+  }
+}else connectMongoWithRetry(MONGO_URI);
 
 const server = http.createServer(app);
 server.on("error", (err) => {
@@ -37,7 +49,7 @@ server.on("error", (err) => {
   console.error(err);
   process.exit(1);
 });
-server.listen(PORT, () => {
+server.listen(PORT, process.env.HOST || (process.env.NODE_ENV==="production"?"127.0.0.1":undefined), () => {
   // eslint-disable-next-line no-console
   console.log(`ExamEdge backend listening on :${PORT}`);
 });

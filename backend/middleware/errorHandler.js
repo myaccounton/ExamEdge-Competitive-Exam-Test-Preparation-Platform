@@ -34,6 +34,9 @@ export function errorHandler(err, _req, res, next) {
     return fail(413, "PAYLOAD_TOO_LARGE", "Request too large");
   }
   const status = err?.statusCode;
+  if (err instanceof HttpError && ["PAYMENTS_DISABLED","PAYMENT_PROVIDER"].includes(err.code)) {
+    return fail(status,err.code,err.message);
+  }
   if (Number.isInteger(status) && status >= 400 && status < 500) {
     return fail(status, err.code || "REQUEST_ERROR", err.message || "Request failed");
   }

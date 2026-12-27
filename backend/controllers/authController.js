@@ -1,4 +1,5 @@
 import bcrypt from "bcrypt";
+import {blockedDemo} from "../config/production.js";
 import jwt from "jsonwebtoken";
 import crypto from "crypto";
 import { z } from "zod";
@@ -59,6 +60,7 @@ export async function register(req, res, next) {
       .parse(req.body);
 
     const email = body.email.toLowerCase();
+    if(blockedDemo(email))throw forbidden("Demo accounts are unavailable");
     const exists = await User.findOne({ email }).select("_id");
     if (exists) throw badRequest("Email already registered", "EMAIL_TAKEN");
 
@@ -89,7 +91,7 @@ export async function register(req, res, next) {
     user.refreshTokens.push({ tokenHash: sha256(refreshToken), expiresAt: new Date(Date.now() + Number(process.env.JWT_REFRESH_TTL_SEC || 2_592_000) * 1000) });
     await user.save();
 
-    res.status(201).json({ ok: true, user: { id: user._id.toString(), email: user.email, name: user.name, role: user.role, isPremium: user.isPremium, testsAttempted: user.testsAttempted, purchasedTests: user.purchasedTests }, accessToken, refreshToken });
+    res.status(201).json({ ok: true, user: { id: user._id.toString(), email: user.email, name: user.name, role: user.role, isPremium: !!(user.isPremium || user.manualPremium), testsAttempted: user.testsAttempted, purchasedTests: user.purchasedTests }, accessToken, refreshToken });
   } catch (e) {
     next(e);
   }
@@ -99,10 +101,11 @@ export async function login(req, res, next) {
   try {
     const body = z.object({ email: z.string().email(), password: z.string().min(1) }).parse(req.body);
     const email = body.email.toLowerCase();
+    if(blockedDemo(email))throw forbidden("Demo accounts are unavailable");
 
-    const user = await User.findOne({ email }).select("+passwordHash email name role banned refreshTokens failedLoginCount lockUntil parentOf childOf isPremium testsAttempted purchasedTests");
+    const user = await User.findOne({ email }).select("+passwordHash email name role banned refreshTokens failedLoginCount lockUntil parentOf childOf isPremium manualPremium testsAttempted purchasedTests");
     if (!user) throw unauthorized("Invalid credentials");
-    if (user.banned) throw forbidden("Account disabled", "BANNED");
+    if (user.banned || blockedDemo(user.email)) throw forbidden("Account disabled", "BANNED");
     if (isLocked(user)) throw forbidden("Account locked. Try later.", "ACCOUNT_LOCKED");
 
     const ok = await bcrypt.compare(body.password, user.passwordHash);
@@ -126,7 +129,7 @@ export async function login(req, res, next) {
     if (user.refreshTokens.length > 10) user.refreshTokens = user.refreshTokens.slice(-10);
     await user.save();
 
-    res.json({ ok: true, user: { id: user._id.toString(), email: user.email, name: user.name, role: user.role, isPremium: user.isPremium, testsAttempted: user.testsAttempted, purchasedTests: user.purchasedTests }, accessToken, refreshToken });
+    res.json({ ok: true, user: { id: user._id.toString(), email: user.email, name: user.name, role: user.role, isPremium: !!(user.isPremium || user.manualPremium), testsAttempted: user.testsAttempted, purchasedTests: user.purchasedTests }, accessToken, refreshToken });
   } catch (e) {
     next(e);
   }
@@ -144,7 +147,7 @@ export async function refresh(req, res, next) {
 
     const user = await User.findById(payload.sub).select("email name role banned refreshTokens");
     if (!user) throw unauthorized("Invalid refresh token");
-    if (user.banned) throw forbidden("Account disabled", "BANNED");
+    if (user.banned || blockedDemo(user.email)) throw forbidden("Account disabled", "BANNED");
 
     const tokenHash = sha256(body.refreshToken);
     const now = new Date();
@@ -187,4 +190,3 @@ export async function logout(req, res) {
     res.json({ ok: true });
   }
 }
-

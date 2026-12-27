@@ -98,16 +98,19 @@ async function pickQuestionsForTest(test) {
   return picked;
 }
 
+export const availableTests=(now=new Date())=>({isActive:true,$and:[
+ {$or:[{opens:null},{opens:{$lte:now}}]},{$or:[{closes:null},{closes:{$gt:now}}]}
+]});
 export async function listTests() {
-  return Test.find({ isActive: true })
-    .select("exam name version isOfficial totalQuestions durationMs sections marking createdAt")
+  return Test.find(availableTests())
+    .select("exam name version isOfficial totalQuestions durationMs sections marking access instructions usePoints createdAt")
     .sort({ isOfficial: -1, createdAt: -1 })
     .lean();
 }
 
 export async function getTestById(id) {
   if (!mongoose.isValidObjectId(id)) throw badRequest("Invalid test id", "INVALID_ID");
-  const test = await Test.findById(id).select("exam name version isOfficial totalQuestions durationMs sections marking blueprint isActive").lean();
+  const test = await Test.findOne({_id:id,...availableTests()}).select("exam name version isOfficial totalQuestions durationMs sections marking blueprint isActive instructions access usePoints").lean();
   if (!test || test.isActive === false) throw notFound("Test not found");
   return test;
 }
@@ -151,7 +154,9 @@ async function startOrResume({ userId, testId, sessionId, deviceId = "", persona
   if (!user) throw notFound("User not found");
 
   const hasPurchase = user.purchasedTests && user.purchasedTests.some(id => id.toString() === testId.toString());
-  const isFree = (user.testsAttempted || 0) < 2;
+  if(test.opens>new Date()||(test.closes&&test.closes<=new Date()))throw forbidden("Outside the publication window");
+  if(test.limit&&!personalized&&await TestAttempt.countDocuments({testId,userId,"practice.mode":{$exists:false},status:{$in:["submitted","timeout","expired"]}})>=test.limit)throw forbidden("Attempt limit reached");
+  const isFree = test.access==="free" || (test.access!=="premium" && (user.testsAttempted || 0)<2);
 
   if (!user.isPremium && !hasPurchase && !isFree) {
     throw forbidden("Payment required", "PAYMENT_REQUIRED");
@@ -165,7 +170,13 @@ async function startOrResume({ userId, testId, sessionId, deviceId = "", persona
     mode: generated.summary.mode,
     template: { name, version, exam, durationMs, totalQuestions, sections: [...templateSections].sort((a,b) => a.order-b.order), marking }
   } : undefined;
-  user.testsAttempted = (user.testsAttempted || 0) + 1;
+  if(test.shuffle&&!personalized){
+    for(let i=questionIds.length-1;i>0;i--){
+      const j=Math.floor(Math.random()*(i+1));
+      [questionIds[i],questionIds[j]]=[questionIds[j],questionIds[i]];
+    }
+  }
+  if(test.access!=="free") user.testsAttempted = (user.testsAttempted || 0) + 1;
   await user.save();
   const startedAt = new Date();
   const endsAt = new Date(startedAt.getTime() + test.durationMs);
@@ -291,7 +302,7 @@ export async function submitAttempt({ userId, attemptId, sessionId, submitIdempo
   }
 
   const qs = await Question.find({ _id: { $in: attempt.questionIds } })
-    .select("_id subject type correctOptionKey numericalAnswer")
+    .select("_id subject type correctOptionKey numericalAnswer points penalty")
     .lean();
   const scored = evaluateTestAttempt({ test, questions: qs, answers: attempt.answers });
 

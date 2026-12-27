@@ -82,7 +82,7 @@ export function AnalyticsPage() {
           signal,
           body: { ...analyticsData, practiceSubjects: undefined, practiceCount: undefined }
         });
-        if (!signal.aborted) setAiInsights(aiData);
+        if (!signal.aborted) setAiInsights(aiData?.available === false ? null : aiData);
       } catch (err) {
         if (signal.aborted) return;
         setErrorAI(err.message || "AI insights unavailable");

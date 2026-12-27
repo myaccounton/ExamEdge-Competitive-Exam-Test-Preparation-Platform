@@ -56,11 +56,11 @@ export async function startSession(req, res, next, personalized = false) {
     const durationSeconds = Math.max(0, Math.floor(Number(test.durationMs || 0) / 1000));
     const isMht = String(test.exam || "").toUpperCase().includes("MHT");
     const mht = isMht ? defaultMhtSectionState() : null;
-    if (mode && mht) {
+    if ((mode || test.state) && mht) {
       // Combine the existing PC windows without double-counting shared sections.
       const seconds = regex => test.sections.filter(s => s.subjects.some(x => regex.test(x)))
         .reduce((sum,s) => sum + s.durationMs / 1000,0);
-      mht.sectionTimers = { pc:seconds(/physics|chemistry/i), mathematics:seconds(/math/i) };
+      mht.sectionTimers = { pc:seconds(/physics|chemistry/i), mathematics:seconds(/math|biology/i) };
     }
     const session = await TestSession.create({
       userId: req.user.id,
@@ -94,7 +94,7 @@ export async function getSessionBootstrap(req, res, next) {
       TestAttempt.findById(session.attemptId)
         .select("practice sessionId testId exam status startedAt endsAt questionIds answers sections currentSectionId lastSavedAt revision")
         .lean(),
-      Test.findById(session.testId).select("exam name durationMs totalQuestions sections marking").lean()
+      Test.findById(session.testId).select("exam name durationMs totalQuestions sections marking state shuffleOptions usePoints").lean()
     ]);
     if (!attempt) throw notFound("Attempt not found");
     const test = attempt.practice?.template || published;
@@ -126,6 +126,7 @@ export async function getSessionBootstrap(req, res, next) {
       test: {
         id: session.testId.toString(),
         practiceMode: attempt.practice?.mode,
+        managed: Boolean(test.state), usePoints:test.usePoints, shuffleOptions: test.shuffleOptions,
         exam: test.exam,
         name: test.name,
         durationMs: test.durationMs,
@@ -261,7 +262,7 @@ export async function completeSession(req, res, next) {
     }));
     await session.save();
 
-    res.json({ ok: true, result: out.result, attemptId: session.attemptId.toString() });
+    res.json({ ok: true, result: (await Test.exists({_id:session.testId,hideResults:true}))?undefined:out.result, attemptId: session.attemptId.toString() });
   } catch (e) {
     next(e);
   }

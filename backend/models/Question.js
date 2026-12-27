@@ -53,6 +53,8 @@ const QuestionSchema = new Schema(
     source: { type: String, default: "manual", enum: ["manual", "ai", "admin-ui", "seedDemo", "bulk-upload", ""] },
     year: { type: Number, default: undefined, index: true },
     isActive: { type: Boolean, default: true, index: true },
+    revisionOf: Schema.Types.ObjectId, state: String, diagram: String, points: Number, penalty: Number,
+    changes: {type:[Schema.Types.Mixed],select:false},
     contentHash: { type: String, required: true, index: true },
     usageCount: { type: Number, default: 0, index: true },
     lastUsedAt: { type: Date, default: null, index: true },
@@ -91,7 +93,7 @@ QuestionSchema.pre("validate", function questionValidate() {
     String(this.correctOptionKey || ""),
     typeof this.numericalAnswer === "number" ? String(this.numericalAnswer) : ""
   ].join("|");
-  this.contentHash = crypto.createHash("sha1").update(normalized).digest("hex");
+  this.contentHash = crypto.createHash("sha1").update(this.revisionOf ? normalized+"|"+this._id : normalized).digest("hex");
 });
 
 export const Question = mongoose.model("Question", QuestionSchema);

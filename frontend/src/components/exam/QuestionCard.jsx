@@ -1,6 +1,6 @@
 import "katex/dist/katex.min.css";
 import React from "react";
-import { BlockMath, InlineMath } from "react-katex";
+import { BlockMath, InlineMath } from "./MathText";
 import { OptionButton } from "./OptionButton.jsx";
 
 const RenderStatement = React.memo(function RenderStatement({ q }) {
@@ -10,11 +10,13 @@ const RenderStatement = React.memo(function RenderStatement({ q }) {
 
   return (
     <div className="space-y-2">
+      {q.usePoints&&<small>+{q.points} / −{q.penalty}</small>}
+      {q.diagram&&<img src={q.diagram} alt="Question diagram" style={{maxHeight:320}}/>}
       {blocks.map((b, i) => {
         if (b.kind === "LATEX") return <BlockMath key={i}>{b.value}</BlockMath>;
         return (
           <div key={i} className="whitespace-pre-wrap leading-relaxed">
-            {b.value}
+            {b.value.split(/(\*\*.+?\*\*|_.+?_|\$[^$]+\$)/g).map((v,j)=>j%2===0?v:v.startsWith("$")?<InlineMath key={j}>{v.slice(1,-1)}</InlineMath>:v.startsWith("_")?<em key={j}>{v.slice(1,-1)}</em>:<strong key={j}>{v.slice(2,-2)}</strong>)}
           </div>
         );
       })}

@@ -112,7 +112,7 @@ TestAttemptSchema.index({ testId: 1, status: 1, score: -1, submittedAt: -1 }, { 
 TestAttemptSchema.index({ userId: 1, exam: 1, status: 1 });
 TestAttemptSchema.index(
   { submitIdempotencyKey: 1 },
-  { unique: true, sparse: true, partialFilterExpression: { submitIdempotencyKey: { $type: "string" } } }
+  { unique: true, partialFilterExpression: { submitIdempotencyKey: { $type: "string" } } }
 );
 
 TestAttemptSchema.pre("validate", function attemptValidate() {

@@ -12,9 +12,9 @@ const bundle = buildSync({
   bundle:true,write:false,platform:"node",packages:"external",loader:{".css":"empty"},
   define:{"import.meta.env":"{}"}
 });
-function render(result) {
+function render(result, experimental=false) {
   const mod = {};
-  const react = {...React,useState:value=>React.useState(value===null?result:value)};
+  const react = {...React,useState:value=>React.useState(value===null?result:value==="production" && experimental?"experimental":value)};
   new Function("module","require",bundle.outputFiles[0].text)(mod,name=>name==="react"?react:require(name));
   return renderToStaticMarkup(React.createElement(mod.exports.ScoreForecast,{token:"fixture"}));
 }
@@ -31,6 +31,13 @@ test("score panel handles offline, empty, withheld and forecast history states",
   assert.match(combined,/MHT-CET/);
   assert.doesNotMatch(combined,/999/);
   assert.match(withheld,/Withheld/);
+  assert.match(withheld,/aria-pressed="true">Production/);
+  const demo = render({cards:[{...card,status:"experimental",prediction:82,model:"Linear"}],
+    history:[{pattern:card.pattern,created:"2026-01-01",prediction:80}]},true);
+  assert.match(demo,/Experimental estimate/);
+  assert.match(demo,/Trained on synthetic data/);
+  assert.match(demo,/82/);
+  assert.doesNotMatch(demo,/Forecast history/);
   assert.match(withheld,/70%/);
   const ready = render({cards:[{...card,status:"ready",prediction:76,factors:[["trend",3]]}],
     history:[{pattern:card.pattern,created:"2026-01-01",prediction:76,actual:79}]});

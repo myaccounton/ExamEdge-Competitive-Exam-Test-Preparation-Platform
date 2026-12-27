@@ -7,13 +7,17 @@
     "test:practice": "node --test backend/integration/practice.mongo.test.js",
     "test": "node --test backend/tests/*.test.js frontend/tests/*.test.js",
     "dev": "echo \"Run separately: cd backend && npm run dev; cd frontend && npm run dev\"",
-    "build": "echo \"Run separately: cd backend && npm run start; cd frontend && npm run build\"",
-    "start": "echo \"Run separately: cd backend && npm run start\"",
+    "build": "npm --prefix frontend run build",
+    "start": "npm --prefix backend start",
+    "test:integration": "node --test --test-concurrency=1 backend/integration/*.mongo.test.js",
+    "audit:app": "npm --prefix backend audit && npm --prefix frontend audit",
+    "db:backup": "node backend/scripts/backup.js backup",
+    "db:drill": "node backend/scripts/backup.js drill",
     "docker:up": "docker compose up --build",
     "docker:down": "docker compose down -v"
   },
   "engines": {
-    "node": ">=20.10.0"
+    "node": ">=22.12.0"
   }
 }
 

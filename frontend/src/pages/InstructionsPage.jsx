@@ -133,10 +133,11 @@ export function ExamGuide({ starting, data, agreed, onAgree, onBack, onStart }) 
       <div className="guide-stack">
         <section className="guide-panel">
           <h2><Calculator/>Marking scheme</h2>
-          <Marking marking={test.marking} sections={sections}/>
+          {test.usePoints?<p>Question-specific marks apply. Default +{test.marking.correct} / −{test.marking.wrong}.</p>:<Marking marking={test.marking} sections={sections}/>}
         </section>
         <section className="guide-panel guide-rules">
           <h2><ShieldCheck/>Exam rules</h2>
+          {test.instructions&&<p style={{whiteSpace:"pre-wrap"}}>{test.instructions}</p>}
           <ul>
             <li>{end ? "This attempt is already timed. Going back won’t pause it." : "The timer starts when you click Start Test below. Resuming an existing attempt keeps its original deadline."}</li>
             <li>Stay in fullscreen. Avoid switching tabs, refreshing the page or right-clicking.</li>

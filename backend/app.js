@@ -1,3 +1,6 @@
+import {studio} from "./routes/studio.js";
+import {studentRoutes} from "./routes/studentRoutes.js";
+import { dashboardRoutes } from "./routes/dashboardRoutes.js";
 import { predictionRoutes } from "./routes/predictionRoutes.js";
 import { practiceRoutes } from "./routes/practiceRoutes.js";
 import mongoose from "mongoose";
@@ -8,7 +11,7 @@ import compression from "compression";
 import morgan from "morgan";
 import hpp from "hpp";
 
-import { apiLimiter } from "./middleware/rateLimiter.js";
+import { apiLimiter,identifyRateAccount } from "./middleware/rateLimiter.js";
 import { errorHandler } from "./middleware/errorHandler.js";
 import { authRoutes } from "./routes/authRoutes.js";
 import { questionRoutes } from "./routes/questionRoutes.js";
@@ -24,6 +27,7 @@ import { paymentRoutes } from "./routes/paymentRoute.js";
 export const app = express();
 
 app.disable("x-powered-by");
+if(process.env.TRUST_PROXY==="loopback")app.set("trust proxy","loopback");
 
 app.use(helmet());
 app.use(
@@ -37,7 +41,7 @@ app.use(express.json({ limit: "1mb" }));
 app.use(express.urlencoded({ extended: false }));
 app.use(hpp());
 app.use(morgan(process.env.NODE_ENV === "production" ? "combined" : "dev"));
-app.use(["/api", "/auth", "/questions", "/admin", "/tests", "/analytics", "/ai"], apiLimiter);
+app.use(["/api", "/auth", "/questions", "/admin", "/tests", "/analytics", "/ai"], identifyRateAccount, apiLimiter);
 
 app.get("/api/health", (_req, res) => {
   res.json({ ok: true, service: "backend", ts: new Date().toISOString() });
@@ -60,6 +64,9 @@ app.use("/ai", aiRoute);
 // Also expose under /api for compatibility
 app.use("/api/auth", authRoutes);
 app.use("/api/questions", questionRoutes);
+app.use("/api/admin/studio",studio);
+app.use("/api/admin/students", studentRoutes);
+app.use("/api/admin/dashboard", dashboardRoutes);
 app.use("/api/admin/questions", adminQuestionRoutes);
 app.use("/api/tests", testRoutes);
 app.use("/api/personalized", practiceRoutes);
@@ -76,5 +83,3 @@ app.use("/api/admin/tests", adminTestRoutes);
 
 
 app.use(errorHandler);
-
-

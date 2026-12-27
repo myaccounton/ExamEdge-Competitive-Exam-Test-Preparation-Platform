@@ -186,6 +186,8 @@ function ExamSession({ testSessionId }) {
                 timeLeft: 0
               },
             });
+            void apiFetch("/api/cheating/log", {method:"POST", token:accessToken,
+              body:{testAttemptId:attempt.id,eventType:"auto_submit_warning_limit"}}).catch(()=>{});
             nav(`/result/${attempt?.id}`);
           } catch(e) {}
         };
@@ -250,7 +252,7 @@ function ExamSession({ testSessionId }) {
         } catch { /* optional local storage */ }
         setSubjectTimers(data.testSession?.subjectTimers || { physics: 0, chemistry: 0, math: 0, biology: 0 });
         if (data.test?.exam?.includes("MHT") && String(data.test?.exam || "").toUpperCase().includes("PCM")) {
-          const defaultTimers = data.test.practiceMode ? data.testSession.sectionTimers : { pc: 5400, mathematics: 5400 };
+          const defaultTimers = (data.test.practiceMode || data.test.managed) ? data.testSession.sectionTimers : { pc: 5400, mathematics: 5400 };
           const rawTimers = data.testSession?.sectionTimers || {};
           const safeTimers = {
             pc: Math.max(0, Number.isFinite(Number(rawTimers.pc)) ? Number(rawTimers.pc) : defaultTimers.pc),
@@ -283,10 +285,22 @@ function ExamSession({ testSessionId }) {
 
         // Publish the attempt only after questions and the existing backup are ready.
         if (!qData.items?.length) throw new Error("No questions available for this session.");
-        if (data.test.practiceMode && qData.items.length !== data.test.totalQuestions) {
+        if ((data.test.managed||data.test.practiceMode) && qData.items.length !== data.test.totalQuestions) {
           throw new Error("The question bank changed. This paper cannot be opened with missing questions.");
         }
         setAttempt(data.attempt);
+        for(const q of qData.items){
+          if(data.test.managed&&/^math/i.test(q.subject))q.subject="Mathematics";
+          if(data.test.usePoints){q.usePoints=true;q.points??=data.test.marking.correct;q.penalty??=data.test.marking.wrong}
+        }
+        if(data.test.shuffleOptions)for(const q of qData.items){
+          let seed=Array.from(data.attempt.id+q._id).reduce((n,c)=>(n*31+c.charCodeAt(0))>>>0,7);
+          for(let i=(q.options?.length||0)-1;i>0;i--){
+            seed=(Math.imul(seed,1664525)+1013904223)>>>0;
+            const j=seed%(i+1);
+            [q.options[i],q.options[j]]=[q.options[j],q.options[i]];
+          }
+        }
         setQuestions(qData.items);
         activeQStartedAtRef.current = Date.now();
 
@@ -316,7 +330,7 @@ function ExamSession({ testSessionId }) {
             if (parsed?.subjectTimers) setSubjectTimers(parsed.subjectTimers);
             if (parsed?.sectionStatus) setSectionStatus(parsed.sectionStatus);
             if (parsed?.sectionTimers) {
-              const dt = data.test.practiceMode ? data.testSession.sectionTimers : { pc: 5400, mathematics: 5400 };
+              const dt = (data.test.practiceMode || data.test.managed) ? data.testSession.sectionTimers : { pc: 5400, mathematics: 5400 };
               const t = parsed.sectionTimers || {};
               setSectionTimers({
                 pc: Math.max(0, Number(t.pc || 0)) || dt.pc,
@@ -545,7 +559,7 @@ function ExamSession({ testSessionId }) {
     return () => clearInterval(id);
   }, [attempt?.id, accessToken, testSessionId, isMht, isMhtPcm]);
 
-  const onSubmit = useCallback(async () => {
+  const onSubmit = useCallback(async (timedOut = false) => {
     if (!accessToken) return;
     if (!examClientSessionId || examClientSessionId.length < 8) {
       setError("Session not ready. Please wait or reload the page.");
@@ -597,6 +611,8 @@ function ExamSession({ testSessionId }) {
         },
       });
       try { localStorage.removeItem(localBackupKey); } catch { /* storage unavailable */ }
+      if (timedOut === true) void apiFetch("/api/cheating/log", {method:"POST", token:accessToken,
+        body:{testAttemptId:currentAttempt.id,eventType:"auto_submit_timer"}}).catch(()=>{});
       window.dispatchEvent(new CustomEvent("examedge-analytics-refresh"));
       nav(`/result/${data?.result?.attemptId || data?.attemptId || currentAttempt.id}`);
     } catch (e) {
@@ -615,7 +631,7 @@ function ExamSession({ testSessionId }) {
       if (submittedRef.current) return;
       if (Date.now() >= endsAtTime) {
         submittedRef.current = true;
-        autosave({ reason: "time_over" }).finally(() => onSubmit());
+        autosave({ reason: "time_over" }).finally(() => onSubmit(true));
       }
     }, 500);
 
@@ -933,7 +949,7 @@ function ExamSession({ testSessionId }) {
     if (cur === "mathematics") {
       if (!submittedRef.current) {
         submittedRef.current = true;
-        autosave({ reason: "math_time_over" }).finally(() => onSubmit());
+        autosave({ reason: "math_time_over" }).finally(() => onSubmit(true));
       }
     }
   }, [isMhtPcm, sectionTimers, submitPcSection, autosave, onSubmit]);

@@ -40,6 +40,15 @@ test("HTTP compatibility and failure boundaries", async t => {
       }
     }
   });
+  await t.test("analytics work without an external commentary key",async t=>{
+    const saved=process.env.GROQ_API_KEY;
+    delete process.env.GROQ_API_KEY;
+    t.after(()=>{if(saved!==undefined)process.env.GROQ_API_KEY=saved});
+    t.mock.method(TestAttempt,"findOne",()=>chain(null));
+    const response=await fetch(base+"/api/ai/analysis",{method:"POST",headers});
+    assert.equal(response.status,200);
+    assert.deepEqual(await response.json(),{available:false});
+  });
   await t.test("profile reads propagate infrastructure failure, not a credential rejection",async()=>{
     user.mock.mockImplementationOnce(()=>{throw new Error("private driver detail");});
     const res=await fetch(base+"/auth/me",{headers});

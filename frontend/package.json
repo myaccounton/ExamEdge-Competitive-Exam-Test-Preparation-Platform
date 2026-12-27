@@ -11,16 +11,18 @@
   "dependencies": {
     "@reduxjs/toolkit": "latest",
     "chart.js": "latest",
+    "examedge": "file:..",
     "framer-motion": "^12.38.0",
-    "katex": "latest",
+    "katex": "0.19.4",
     "lucide-react": "^1.8.0",
+    "papaparse": "^5.7.2",
     "react": "latest",
     "react-chartjs-2": "latest",
     "react-dom": "latest",
     "react-hot-toast": "^2.6.0",
-    "react-katex": "latest",
     "react-redux": "latest",
     "react-router-dom": "latest",
+    "read-excel-file": "^5.8.8",
     "recharts": "^3.8.1"
   },
   "devDependencies": {
@@ -28,11 +30,12 @@
     "@types/react-dom": "latest",
     "@vitejs/plugin-react": "^4.7.0",
     "autoprefixer": "^10.4.27",
+    "esbuild": "0.28.2",
     "postcss": "^8.5.8",
     "tailwindcss": "^3.4.19",
-    "vite": "^5.4.21"
+    "vite": "7.3.8"
   },
   "engines": {
-    "node": ">=20.10.0"
+    "node": ">=22.12.0"
   }
 }

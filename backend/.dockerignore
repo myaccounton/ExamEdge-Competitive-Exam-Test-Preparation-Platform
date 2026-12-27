@@ -1,0 +1,9 @@
+node_modules
+.env*
+*.log
+*.key
+*.pem
+backups
+*.archive*
+tests
+integration

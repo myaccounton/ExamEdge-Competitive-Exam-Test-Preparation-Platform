@@ -151,7 +151,7 @@ export function DashboardPage({ libraryOnly = false }) {
               difficulty={t.difficulty || "Not specified"}
               description={t.description || ""}
               status={t.status || "available"}
-              locked={isLockedOut && !(user?.purchasedTests || []).some(id => String(id) === String(t._id ?? t.id))}
+              locked={!isPremium && t.access!=="free" && (isLockedOut || t.access==="premium") && !(user?.purchasedTests || []).some(id => String(id) === String(t._id ?? t.id))}
               onStart={() => nav(`/instructions/${t._id ?? t.id}?mode=mock`)}
             />
           ))}

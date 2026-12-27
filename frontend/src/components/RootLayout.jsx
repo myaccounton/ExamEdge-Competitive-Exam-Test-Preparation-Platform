@@ -38,6 +38,7 @@ export function RootLayout() {
   const isMinimalRoute =
     location.pathname.startsWith("/exam/") || location.pathname === "/login" || location.pathname === "/register";
 
+  if (location.pathname === "/admin" && user?.role === "admin" && accessToken && !unavailable) return <Outlet />;
   if (isMinimalRoute) {
     return <Outlet />;
   }
@@ -110,4 +111,3 @@ export function RootLayout() {
     </div>
   );
 }
-

@@ -6,7 +6,7 @@ function resolveApiBase() {
     return base;
   }
   if (import.meta.env?.DEV) return "";
-  return "http://localhost:4000";
+  return ""; // Production defaults to the same origin.
 }
 
 const API_URL = resolveApiBase();
@@ -78,7 +78,7 @@ function refreshAccessToken(refreshToken) {
   return refreshRequests.get(refreshToken);
 }
 
-export async function apiFetch(path, { method = "GET", token = "", body, allowOkFalse = false, signal } = {}) {
+export async function apiFetch(path, { method = "GET", token = "", body, allowOkFalse = false, signal, responseType = 'json' } = {}) {
   const publicAuth = /^\/(?:api\/)?auth\/(login|register|refresh|logout)(?:[/?]|$)/.test(path);
   const initialToken = publicAuth ? "" : localStorage.getItem("examedge_access") || token || "";
   const refreshToken = localStorage.getItem("examedge_refresh");
@@ -95,6 +95,13 @@ export async function apiFetch(path, { method = "GET", token = "", body, allowOk
     signal?.throwIfAborted();
     if (localStorage.getItem("examedge_access") !== refreshed) throw expired();
     res = await send(refreshed);
+  }
+  if (res.ok && responseType === "pdf") {
+    const blob = await res.blob();
+    if ((await blob.slice(0,5).text()) !== "%PDF-" || !(await blob.slice(-1024).text()).includes("%%EOF")) {
+      throw requestError("The report was incomplete or invalid. Please retry.", res.status, "INVALID_PDF");
+    }
+    return blob;
   }
   const data = await readJsonSafe(res);
 

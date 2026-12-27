@@ -1,6 +1,11 @@
 import { z } from "zod";
 import { listTests, getTestById, startTest, autosaveAttempt, submitAttempt, getAttemptResult } from "../services/testEngineService.js";
 import { TestAttempt } from "../models/TestAttempt.js";
+import {Test} from "../models/Test.js";
+async function hideScore(attemptId){
+ const a=await TestAttempt.findById(attemptId).select("testId").lean();
+ return a&&await Test.exists({_id:a.testId,hideResults:true});
+}
 import { User } from "../models/User.js";
 import { notFound, forbidden } from "../middleware/errorHandler.js";
 import { persistCheatEventsFromAutosave } from "./cheatingController.js";
@@ -37,7 +42,7 @@ export async function start(req, res, next) {
     const user = await User.findById(req.user.id);
     if (!user) throw notFound("User not found");
 
-    if (!user.isPremium && user.testsAttempted >= 2) {
+    if (!user.isPremium && user.testsAttempted >= 2 && !user.purchasedTests.some(k=>String(k)===body.testId) && !await Test.exists({_id:body.testId,access:"free"})) {
       // Allow resuming
       const existingAttempt = await TestAttempt.findOne({
         userId: req.user.id,
@@ -56,9 +61,7 @@ export async function start(req, res, next) {
       deviceId: body.deviceId
     });
 
-    if (!resumed && !user.isPremium) {
-      await User.updateOne({ _id: user._id }, { $inc: { testsAttempted: 1 } });
-    }
+    // startTest records the attempt once.
 
     res.status(resumed ? 200 : 201).json({
       ok: true,
@@ -180,7 +183,7 @@ export async function submit(req, res, next) {
       timeUsed: body.timeUsed
     });
 
-    res.json({ ok: true, alreadySubmitted: out.alreadySubmitted, timedOut: out.timedOut, result: out.result });
+    res.json({ ok: true, alreadySubmitted: out.alreadySubmitted, timedOut: out.timedOut, result: await hideScore(body.attemptId||out.result?.attemptId)?undefined:out.result });
   } catch (e) {
     next(e);
   }
@@ -219,7 +222,7 @@ export async function submitByTestId(req, res, next) {
       timeUsed: body.timeUsed
     });
 
-    res.json({ ok: true, alreadySubmitted: out.alreadySubmitted, timedOut: out.timedOut, result: out.result });
+    res.json({ ok: true, alreadySubmitted: out.alreadySubmitted, timedOut: out.timedOut, result: await hideScore(body.attemptId||out.result?.attemptId)?undefined:out.result });
   } catch (e) {
     next(e);
   }
@@ -229,6 +232,7 @@ export async function getResult(req, res, next) {
   try {
     const attemptId = z.string().min(1).parse(req.params.attemptId);
     const result = await getAttemptResult({ userId: req.user.id, attemptId });
+    if(await hideScore(attemptId)) throw forbidden("Result details are currently hidden by the administrator.");
     res.json({ ok: true, result });
   } catch (e) {
     next(e);

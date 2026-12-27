@@ -80,10 +80,10 @@ export async function adminExportCheatingLogsPdf(req, res, next) {
       examType: q.examType,
       from: q.from,
       to: q.to,
-      page: 1,
-      limit: 5000
+      exportAll: true
     });
 
+    res.setHeader("Cache-Control", "private, no-store");
     res.setHeader("Content-Type", "application/pdf");
     res.setHeader("Content-Disposition", `attachment; filename="cheating-logs-${Date.now()}.pdf"`);
     await writeCheatingLogsPdf({ logs: data.items, stream: res });

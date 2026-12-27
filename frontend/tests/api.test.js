@@ -11,6 +11,16 @@ function fixture(t, handle) {
   return values;
 }
 const reply = (status,data={}) => Response.json(data,{status});
+test("PDF downloads retry expired access and reject incomplete files",async t=>{
+  fixture(t,async(url,opts)=>{
+    if(url.endsWith("/refresh"))return reply(200,{accessToken:"new"});
+    if(opts.headers.Authorization!=="Bearer new")return reply(401);
+    return new Response(url.endsWith("/bad")?"%PDF-":"%PDF-1.3\n%%EOF");
+  });
+  const pdf=await apiFetch("/api/admin/cheating-logs/export",{responseType:"pdf"});
+  assert.equal(await pdf.text(),"%PDF-1.3\n%%EOF");
+  await assert.rejects(apiFetch("/bad",{responseType:"pdf"}),{code:"INVALID_PDF"});
+});
 test("concurrent 401s use a single refresh",async t=>{
   let calls=0;
   fixture(t,async (url,opts)=>{
